@@ -1,5 +1,8 @@
 insta shit.txt
 *.db
+*.db-journal
+*.db-wal
+*.db-shm
 out/
 .venv/
 __pycache__/
