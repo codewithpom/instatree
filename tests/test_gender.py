@@ -185,3 +185,47 @@ def test_a_username_name_the_rolls_lack_is_read_whole():
 def test_page_names_never_get_a_gender():
     assert g(full_name="doreamon world").gender is None
     assert g(full_name="The Overrated Bangali").gender is None
+
+
+@pytest.mark.parametrize(
+    ("written", "plain"),
+    [
+        ("ᴘʀɪʏᴀɴꜱʜᴜ ᴍɪꜱʜʀᴀ", "priyanshu mishra"),  # small capitals
+        ("🅼🅰🅽🅾🅹", "manoj"),  # boxed letters
+        ("ⒶⓇⓃⒶⒷ", "arnab"),
+        ("🇸 🇦 🇾 🇦 🇳", "sayan"),  # flag letters, spaced out
+        ("Riya 🇮🇳", "riya"),  # a real flag is not "in"
+        ("ᏗᎷᎥᏖ ᏦᏬᎷᏗᏒ", "amit kumar"),  # Cherokee lookalikes
+        ("Sσυʋιƙ Mαɳɳα", "souvik manna"),  # Greek lookalikes and hooks
+        ("A̶r̶i̶t̶r̶a̶", "aritra"),  # struck through
+        ("~$hìvâm®~", "shivam"),
+        ("r@hul", "rahul"),
+        ("Priya★Sharma", "priya sharma"),  # a symbol parts words
+        ("꧁☆Riya☆꧂", "riya"),
+        ("Onsidian™", "onsidian"),
+        ("S O U R A D E E P   D A S", "souradeep das"),  # spelt out, wider gap between words
+        ("l.a.k.i  s.a.h.u", "laki sahu"),
+        ("A P J Kalam", "a p j kalam"),  # initials stay apart
+        ("Иван", ""),  # a real Cyrillic word is not a font
+    ],
+)
+def test_fonts_and_symbols_are_read(written, plain):
+    assert letters(written).strip() == plain
+
+
+def test_fonts_and_symbols_get_guesses():
+    assert g(full_name="ᴘʀɪʏᴀ").gender == FEMALE
+    assert g(full_name="🅼🅰🅽🅾🅹").gender == MALE
+    assert g(username="p.r.i.y.a").gender == FEMALE
+
+
+def test_pronouns_in_the_display_name_count():
+    assert g(full_name="~ §h@¥. she/her").gender == FEMALE
+
+
+def test_digits_stand_for_letters_only_in_known_names():
+    assert g(username="mr_v1shal_01").gender == MALE
+    assert g(username="ur_.s1ya_").gender == FEMALE
+    assert g(full_name="V1shal").gender == MALE
+    assert g(username="bjp4india").gender is None
+    assert g(username="priya1sharma").gender == g(username="priya_sharma").gender == FEMALE

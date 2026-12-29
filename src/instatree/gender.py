@@ -205,11 +205,86 @@ def romanize(text: str) -> str:
     return "".join(out).replace("\x00", "")
 
 
+# Unicode names of letters drawn in a box, a circle, small capitals or with a hook or stroke.
+_STYLED = re.compile(
+    r"(?:LATIN (?:LETTER SMALL CAPITAL|SMALL LETTER|CAPITAL LETTER)"
+    r"|(?:CROSSED )?(?:NEGATIVE )?(?:SQUARED|CIRCLED) LATIN CAPITAL LETTER"
+    r"|REGIONAL INDICATOR SYMBOL LETTER) ([A-Z])(?: WITH .+)?"
+)
+# Letters of other alphabets that name fonts use for the Latin ones they look like.
+_LOOKALIKES = {
+    ch: latin
+    for latin, chars in {
+        "a": "αΑаАΛλɑᎪᏗᗩᴧꪖəʌ₳ค", "b": "βΒвВßᏰᏴᗷ", "c": "ϲсСᏟᑕᄃ", "d": "ԁᎠᗪᕲ", "e": "εΕеЕєЄΣɛᎬᏋᗴꫀɘ", "f": "ϝғҒᎦᖴ",
+        "g": "ɡᎶᏀ", "h": "ΗнНһҺԋᎻᏂᕼꫝ", "i": "ιΙіІıᎥᏆ", "j": "јЈᎫᒍ", "k": "κΚкКᏦᛕ", "l": "ӏᏞᒪꪶ",
+        "m": "ΜмМᎷᗰ", "n": "ηΝпПиИπᏁᑎꪀห", "o": "οΟоОσθΘᎾꪮʘ", "p": "ρΡрРᎮᏢᑭᴩ℘", "r": "яЯгГᏒᖇཞ",
+        "s": "ѕЅᏕᏚᔕՏ§", "t": "τΤтТᎢᏖ", "u": "υцЦᏬᑌʊᙈ", "v": "νѵѴᏉᐯꪜ℣", "w": "ωшШщЩᏇᎳᗯ", "x": "χΧхХ᙭",
+        "y": "γΥуУүҮᎩᎽ", "z": "ΖᏃ", "ae": "æÆ", "oe": "œŒ",
+    }.items()
+    for ch in chars
+}  # fmt: skip
+_FLAG = re.compile("[\U0001f1e6-\U0001f1ff]{2}")  # two regional letters side by side draw a flag
+_SIGNS = re.compile("[™℠©®]")  # decoration, though ™ would decompose to "TM"
+_SPELT_OUT = re.compile(r"(?<![a-z0-9])[a-z](?:[^a-z0-9]+[a-z](?![a-z0-9])){3,}")
+_DIGIT_LETTERS = str.maketrans("013457", "oieast")
+
+
+@cache
+def _latin(ch: str) -> str:
+    """One decomposed character as Latin letters: "ʀ" -> "r", "🅰" -> "a". Marks vanish, the rest is a space."""
+    if ch.isascii():
+        return ch
+    if unicodedata.category(ch) in ("Mn", "Me", "Cf"):  # accents, strike-throughs, zero-width joiners
+        return ""
+    for form in (ch, ch.upper()):  # Cherokee has small letters too, "Ꮪ" and "ꮪ"
+        if form in _LOOKALIKES:
+            return _LOOKALIKES[form]
+    styled = _STYLED.fullmatch(unicodedata.name(ch, ""))
+    return styled[1] if styled else " "
+
+
+def _fold_word(word: str) -> str:
+    """A word in Latin letters, unless it is wholly Greek, Cyrillic or Thai: "Иван" is a real word, not a font."""
+    scripts = {unicodedata.name(ch, "").split(" ")[0] for ch in word if ch.isalpha()}
+    if scripts in ({"GREEK"}, {"CYRILLIC"}, {"THAI"}):
+        return " "
+    return "".join(map(_latin, word))
+
+
+def _join_spelt_out(match: re.Match[str]) -> str:
+    """ "s o u r a d e e p   d a s" -> "souradeep das": gaps wider than the narrowest part words."""
+    gaps = re.findall(r"[^a-z]+", match[0])
+    narrow = min(map(len, gaps))
+    return re.sub(r"[^a-z]+", lambda gap: " " if len(gap[0]) > narrow else "", match[0])
+
+
+def _fold(text: str) -> str:
+    """Lowercase ASCII, digits and punctuation kept, with styled, lookalike and spelt-out letters made plain."""
+    text = _SIGNS.sub(" ", _FLAG.sub(" ", romanize(text)))
+    text = unicodedata.normalize("NFKD", text)
+    plain = "".join(w if w.isspace() else _fold_word(w) for w in re.split(r"(\s+)", text)).lower()
+    plain = re.sub(r"\$(?=[a-z])|(?<=[a-z])\$", "s", plain)  # "$hivam"
+    plain = re.sub(r"(?<=[a-z])@(?=[a-z])", "a", plain)  # "r@hul"
+    plain = re.sub(r"(?<=[a-z])!(?=[a-z])", "i", plain)  # "pr!ya"
+    return _SPELT_OUT.sub(_join_spelt_out, plain)
+
+
+def _read_digits(text: str) -> str:
+    """Digits standing for letters, only where that gives a known name: "v1shal" -> "vishal", not "bjp4india"."""
+
+    def read(match: re.Match[str]) -> str:
+        word = match[0].strip("0123456789")
+        plain = word.translate(_DIGIT_LETTERS)
+        known = plain != word and len(plain) >= 4 and any(s in name_table() for s in _spellings(plain))
+        return plain if known else match[0]
+
+    return re.sub(r"[a-z0-9]+", read, text)
+
+
 def letters(text: str) -> str:
-    """Plain lowercase a-z: styled letters (𝓡𝓲𝔂𝓪) become plain, Indian scripts are spelt in Latin,
-    accents drop, the rest is a space."""
-    plain = unicodedata.normalize("NFKD", romanize(text)).encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^a-z]+", " ", plain)
+    """Plain lowercase a-z: styled letters (𝓡𝓲𝔂𝓪, ʀɪʏᴀ, 🆁🅸🆈🅰) and lookalikes (яιуα) become plain, letters
+    spelt out one by one are joined, Indian scripts are spelt in Latin, accents drop, the rest is a space."""
+    return re.sub(r"[^a-z]+", " ", _fold(text))
 
 
 _ROLLS_SURE = 0.1  # the rolls settle a name when at most this share is the other gender
@@ -277,7 +352,9 @@ def _decide(share: float | None, source: str) -> Guess | None:
 def _name_words(full_name: str | None) -> list[str]:
     """The words of a display name, titles kept, initials and honorifics left out."""
     return [
-        w for w in letters(full_name or "").split() if (len(w) >= 3 or w in _TITLES) and w not in _HONORIFICS
+        w
+        for w in letters(_read_digits(_fold(full_name or ""))).split()
+        if (len(w) >= 3 or w in _TITLES) and w not in _HONORIFICS
     ]
 
 
@@ -318,7 +395,8 @@ def _username_names(username: str) -> list[list[tuple[str, str]]]:
     "riyasharma_07" -> [[(riyas, harma), (riya, sharma)]]
     """
     found = []
-    for part in re.split(r"[^a-z]+", username.lower()):
+    plain = _SPELT_OUT.sub(_join_spelt_out, username.lower())  # "p.r.i.y.a"
+    for part in re.split(r"[^a-z]+", _read_digits(plain)):
         for lead in _LEADS:
             if part.startswith(lead) and len(part) - len(lead) >= 4:
                 part = part[len(lead) :]
@@ -367,7 +445,7 @@ def guess(person: Person, fix: str | None = None) -> Guess:
         return Guess(fix, 1.0, "fix")
     if fix is not None:
         return Guess(None, 0.0, "fix")
-    if pronoun := bio_pronouns(person.bio):
+    if pronoun := bio_pronouns(person.bio) or bio_pronouns(person.full_name):
         return Guess(pronoun, 0.99, "bio")
     words = _name_words(person.full_name)
     if any(w in _NOT_NAMES for w in words):  # "Doraemon World", "Riya Photography": a page

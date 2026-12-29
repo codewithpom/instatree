@@ -145,6 +145,8 @@ On a separate list of 7,000 Indian names, the two tables together guess 88% of n
 
 Names written in Indian scripts (Bengali, Devanagari, Gurmukhi, Gujarati, Odia and the southern scripts) are spelt in Latin letters first, so "প্রদীপ্ত" is read as Pradipta. Stretched spellings ("Niirmalya", "Riyaaa") are read as the plain name. Where the electoral rolls are clear about a name, they win over the world table: Joy and Anik are men's names in India. Names in Arabic or Urdu script are not read yet.
 
+Fancy fonts and symbols are read as plain letters: "ᴘʀɪʏᴀ", "🅼🅰🅽🅾🅹", "ᏗᎷᎥᏖ", "~$hìvâm®~" and "S O U M I K". Digits count as letters only where that gives a known name, so "v1shal" is Vishal.
+
 Trees keep the guesses of the day they were built. **Open the last tree** in the menu draws it again from the cache first; from the command line:
 
 ```
