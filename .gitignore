@@ -1,0 +1,13 @@
+insta shit.txt
+*.db
+out/
+.venv/
+__pycache__/
+graphify-out/
+*.session
+session-*
+.pytest_cache/
+.ruff_cache/
+dist/
+me.json
+exports/

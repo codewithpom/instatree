@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>instatree</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9; --surface: #fff; --text: #16181d; --muted: #636a76; --line: #dde0e6; --accent: #3457d5;
+  --c1: #3b6fd8; --c2: #d9632b; --c3: #1f9a6c; --c4: #a24fc4; --c5: #c23b5e; --c6: #8a7a12; --c7: #13869c; --c8: #6f5bd3;
+  --ring: #c98a00;
+  --female: #c8357f; --male: #2f6fd0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115; --surface: #171a21; --text: #e8eaef; --muted: #99a1ae; --line: #2b303a; --accent: #8aa4ff;
+    --c1: #6c9cff; --c2: #ff9059; --c3: #43c596; --c4: #cb82e8; --c5: #ff6f91; --c6: #d3bc45; --c7: #45bdd4; --c8: #a18fff;
+    --ring: #ffd23f;
+    --female: #ff77b8; --male: #6ea8ff;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
+h1 { margin: 0; font-size: 16px; }
+h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+button, input, select { font: inherit; color: inherit; }
+button, input[type=search], select { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 11px; }
+button { cursor: pointer; }
+button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg button:first-child { border-radius: 8px 0 0 8px; }
+.seg button:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; }
+label { display: flex; align-items: center; gap: 6px; }
+#status, .muted { color: var(--muted); }
+main { flex: 1; min-height: 0; display: flex; }
+#stage { position: relative; flex: 1; min-width: 0; min-height: 0; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+canvas:focus-visible { outline-offset: -3px; }
+#note { position: absolute; inset: 40% 16px auto; margin: 0; text-align: center; }
+aside { width: 320px; overflow: auto; padding: 16px; background: var(--surface); border-left: 1px solid var(--line); }
+.head { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.badge, .chip { display: inline-block; border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+.badge { margin: 0 6px 6px 0; border-color: var(--accent); color: var(--accent); }
+ul { list-style: none; margin: 0; padding: 0; }
+li button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; text-align: left; }
+li .who { min-width: 0; overflow-wrap: anywhere; }
+li small { display: block; color: var(--muted); }
+#roles { display: flex; flex-wrap: wrap; gap: 6px; }
+#roles button { border-radius: 99px; padding: 3px 10px; font-size: 12px; }
+.photo { display: block; width: 128px; height: 128px; border-radius: 50%; object-fit: cover; margin: 8px 0; }
+.bio { white-space: pre-wrap; overflow-wrap: anywhere; }
+a { color: var(--accent); }
+.id { display: flex; align-items: center; gap: 8px; }
+.error { color: var(--c5); }
+.mix { display: inline-flex; align-items: center; gap: 8px; }
+.bar { display: inline-flex; width: 90px; height: 8px; border-radius: 99px; overflow: hidden; background: var(--line); }
+.bar span { height: 100%; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
+.fix { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.fix button { padding: 2px 9px; font-size: 12px; }
+#strip { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1; max-height: 30%; overflow: auto; padding: 6px 14px; background: var(--surface); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#strip p { margin: 0; }
+#strip .error { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#strip button { padding: 0 8px; }
+body:has(#strip:not([hidden])) aside { padding-bottom: 72px; }
+@media (max-width: 720px) {
+  main { flex-direction: column; }
+  aside { width: auto; max-height: 45%; border-left: 0; border-top: 1px solid var(--line); }
+  aside.empty { display: none; }
+  .search, input[type=search] { width: 100%; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>instatree</h1>
+  <div class="seg" role="group" aria-label="View">
+    <button type="button" id="tree" aria-pressed="true">Tree</button><button type="button" id="web" aria-pressed="false">Web</button>
+  </div>
+  <div class="search"><input type="search" id="search" list="names" placeholder="Find a person" aria-label="Find a person" autocomplete="off"><datalist id="names"></datalist> <button type="button" id="add" hidden></button></div>
+  <label id="minWrap" hidden>Minimum strength <input type="range" id="min" min="0" max="100" step="1"> <output id="minOut"></output></label>
+  <label><input type="checkbox" id="hide" autocomplete="off"> Hide names</label>
+  <label><input type="checkbox" id="scores" autocomplete="off"> Show scores</label>
+  <label>Colour <select id="colorBy" autocomplete="off"><option value="group">Groups</option><option value="gender">Likely gender</option></select></label>
+  <label>Show <select id="genderFilter" autocomplete="off"><option value="">Everyone</option><option value="female">Likely women</option><option value="male">Likely men</option><option value="unknown">Unknown</option></select></label>
+  <span id="mix" class="mix muted" title="Guessed from names, usernames and bios. Guesses can be wrong."></span>
+  <div id="roles"></div>
+  <span id="status" aria-live="polite"></span>
+</header>
+<main>
+  <div id="stage">
+    <canvas id="canvas" tabindex="0" role="img" aria-label="Friendship graph. Arrow keys pan, plus and minus zoom, 0 fits. Use the search box to select a person."></canvas>
+    <p id="note">Loading the graph...</p>
+  </div>
+  <aside id="panel" class="empty" aria-live="polite" aria-label="Selected person"></aside>
+</main>
+<div id="strip" role="status" hidden><p id="job"></p><p id="next" class="muted"></p><div id="errors"></div></div>
+<script type="application/json" id="data">__INSTATREE_DATA__</script>
+<script>
+'use strict';
+const D3_URL = 'https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js';
+const $ = (id) => document.getElementById(id);
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let data, nodes, byId = new Map(), seed, links, bySize, biggest, lastNum = 0;
+
+/** Index a graph from the page or the server, reusing the objects (and positions) of known people. */
+function load(graph) {
+  data = graph;
+  const old = byId;
+  nodes = data.nodes.map((n) => Object.assign(old.get(n.id) || { num: ++lastNum }, n, { links: [] }));
+  byId = new Map(nodes.map((n) => [n.id, n]));
+  seed = byId.get(data.seed) || nodes.find((n) => n.username === data.seed) || nodes[0];
+  links = data.links.filter((l) => byId.has(l.a) && byId.has(l.b));
+  for (const l of links) {
+    byId.get(l.a).links.push({ other: byId.get(l.b), link: l });
+    byId.get(l.b).links.push({ other: byId.get(l.a), link: l });
+  }
+  for (const n of nodes) {
+    n.links.sort((x, y) => y.link.score - x.link.score);
+    n.r = n === seed ? 16 : 3.5 + Math.min(8, Math.sqrt(n.links.length));
+  }
+  bySize = [...nodes].sort((a, b) => b.r - a.r);
+  biggest = new Set(bySize.slice(0, 12));
+}
+load(JSON.parse($('data').textContent));
+
+const state = { view: 'tree', selected: null, hover: null, hide: false, scores: false, colorBy: 'group', gender: '' };
+let d3 = null, sim = null, zoom = null, col = null, frame = 0;
+let t = { x: 0, y: 0, k: 1 }, size = { w: 0, h: 0 }, dpr = 1;
+let treeEdges = [], shown = nodes, webLinks = [], webAdj = new Map();
+
+const name = (n) => (state.hide ? `Person ${n.num}` : n.username);
+
+// ---- likely gender: guessed from names and bios, so always shown as a guess
+const GENDER_WORDS = { female: 'Likely female', male: 'Likely male' };
+const GENDER_FROM = { fix: 'set by you', bio: 'from pronouns in the bio', name: 'from the name', username: 'from the username', pattern: 'from how the name ends' };
+const genderOf = (n) => n.gender || 'unknown';
+const matchesFilter = (n) => !state.gender || genderOf(n) === state.gender;
+function genderColor(n) { return n.gender === 'female' ? col.female : n.gender === 'male' ? col.male : col.muted; }
+
+/** Counts of likely women, men and unknown among `people`. */
+function genderCounts(people) {
+  const counts = { female: 0, male: 0, unknown: 0 };
+  for (const n of people) counts[genderOf(n)]++;
+  return counts;
+}
+
+/** A small bar and "F 31% · M 62% · ? 7%" for some people. */
+function mixView(people, label) {
+  const counts = genderCounts(people), total = people.length;
+  if (!total) return null;
+  const pct = (v) => `${Math.round((100 * v) / total)}%`;
+  const bar = el('span', { className: 'bar', ariaHidden: 'true' },
+    ...['female', 'male', 'unknown'].map((g) => el('span', { style: `width:${(100 * counts[g]) / total}%;background:var(--${g === 'unknown' ? 'muted' : g})` })));
+  const text = `F ${pct(counts.female)} \u00b7 M ${pct(counts.male)} \u00b7 ? ${pct(counts.unknown)}`;
+  return el('span', { className: 'mix', title: `${label}: ${counts.female} likely women, ${counts.male} likely men, ${counts.unknown} unknown. Guessed from names, usernames and bios; guesses can be wrong.` },
+    bar, el('span', { textContent: text }));
+}
+
+function renderMix() {
+  const people = shown.filter((n) => n !== seed);
+  const view = mixView(people, 'Everyone shown');
+  $('mix').replaceChildren(...(view ? [view] : []));
+}
+const px = (n) => (state.view === 'tree' ? n.tx : n.x);
+const py = (n) => (state.view === 'tree' ? n.ty : n.y);
+
+function el(tag, props = {}, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+
+// ---- layouts
+let treeKey = '', webKey = '', tween = 0, minTouched = false;
+const treeShape = () => nodes.map((n) => `${n.id}>${n.parent}`).join() + seed?.id;
+
+function layoutTree() {
+  treeKey = treeShape();
+  if (!nodes.length) { treeEdges = []; return; }
+  const parentOf = (n) => (n === seed ? null : byId.has(n.parent) ? n.parent : seed.id);
+  const root = d3.stratify().id((n) => n.id).parentId(parentOf)(nodes);
+  const radius = Math.max(150 * root.height, (root.leaves().length * 18) / (2 * Math.PI));
+  d3.tree().size([2 * Math.PI, radius]).separation((a, b) => (a.parent === b.parent ? 1 : 2) / a.depth)(root);
+  for (const d of root.descendants()) {
+    d.data.tx = d.y * Math.cos(d.x - Math.PI / 2);
+    d.data.ty = d.y * Math.sin(d.x - Math.PI / 2);
+  }
+  treeEdges = root.links().map((l) => [l.source.data, l.target.data]);
+}
+
+/** Lay the tree out again and glide from the current positions to the new ones. */
+function relayout() {
+  cancelAnimationFrame(tween);
+  const list = nodes, from = list.map((n) => [n.tx, n.ty]);
+  layoutTree();
+  if (reduceMotion || state.view !== 'tree') return;
+  const to = list.map((n) => [n.tx, n.ty]), begin = performance.now();
+  const step = (now) => {
+    const p = Math.min(1, Math.max(0, (now - begin) / 400)), ease = p * (2 - p);
+    list.forEach((n, i) => {
+      const [x, y] = from[i];
+      if (x === undefined) return;
+      n.tx = x + (to[i][0] - x) * ease;
+      n.ty = y + (to[i][1] - y) * ease;
+    });
+    draw();
+    if (p < 1) tween = requestAnimationFrame(step);
+  };
+  step(begin);
+}
+
+/** Lowest score among roughly the 500 strongest links. */
+function defaultMinimum() {
+  const scores = links.map((l) => l.score).sort((a, b) => b - a);
+  return scores.length > 500 ? Math.floor(scores[499]) : 0;
+}
+
+/** Filter the web to the slider and re-run the force layout; `gentle` only nudges it, for live updates. */
+function rebuildWeb(gentle) {
+  const min = Number($('min').value);
+  webLinks = links.filter((l) => l.score >= min).map((l) => ({ source: byId.get(l.a), target: byId.get(l.b), score: l.score }));
+  webAdj = new Map();
+  for (const { source, target } of webLinks) {
+    for (const [x, y] of [[source, target], [target, source]]) {
+      if (!webAdj.has(x)) webAdj.set(x, new Set());
+      webAdj.get(x).add(y);
+    }
+  }
+  shown = nodes.filter((n) => webAdj.has(n) || n === state.selected || n === seed);
+  const key = shown.map((n) => n.id).join() + '/' + webLinks.map((l) => `${l.source.id}>${l.target.id}`).join();
+  if (gentle && key === webKey) return;
+  webKey = key;
+  sim.force('link').links([]); // old links must not be re-read against the new adjacency
+  sim.nodes(shown);
+  sim.force('link').links(webLinks);
+  if (gentle) {
+    sim.alpha(Math.max(sim.alpha(), 0.3));
+    if (reduceMotion) { sim.stop(); sim.tick(60); } else sim.restart();
+    return;
+  }
+  sim.alpha(1).stop();
+  const ticks = shown.length > 1000 ? 80 : 150;
+  sim.tick(reduceMotion ? ticks * 2 : ticks);
+  if (!reduceMotion) sim.restart();
+}
+
+function setView(view) {
+  state.view = view;
+  state.hover = null;
+  $('tree').setAttribute('aria-pressed', String(view === 'tree'));
+  $('web').setAttribute('aria-pressed', String(view === 'web'));
+  $('minWrap').hidden = view === 'tree';
+  if (!d3) return;
+  if (view === 'web') rebuildWeb();
+  else { sim.stop(); shown = nodes; }
+  updateStatus();
+  resize();
+  fit();
+}
+
+function updateStatus() {
+  const total = state.view === 'web' ? webLinks.length : treeEdges.length;
+  $('status').textContent = `${shown.length} ${shown.length === 1 ? 'person' : 'people'}, ${total} ${total === 1 ? 'link' : 'links'}`;
+  renderMix();
+  $('minOut').textContent = state.scores ? $('min').value : '';
+}
+
+// ---- camera
+function moveTo(x, y, k, animate) {
+  const to = d3.zoomIdentity.translate(size.w / 2 - x * k, size.h / 2 - y * k).scale(k);
+  const view = d3.select(canvas);
+  (animate && !reduceMotion ? view.transition().duration(450) : view).call(zoom.transform, to);
+}
+
+function fit() {
+  if (!shown.length) return;
+  const [x0, x1] = d3.extent(shown, px), [y0, y1] = d3.extent(shown, py);
+  const k = Math.min(1.5, (0.9 * size.w) / Math.max(x1 - x0, 1), (0.9 * size.h) / Math.max(y1 - y0, 1));
+  moveTo((x0 + x1) / 2, (y0 + y1) / 2, k || 1);
+}
+
+function resize() {
+  const r = $('stage').getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const dx = size.w ? (r.width - size.w) / 2 : 0, dy = size.h ? (r.height - size.h) / 2 : 0;
+  dpr = devicePixelRatio || 1;
+  size = { w: r.width, h: r.height };
+  canvas.width = Math.round(r.width * dpr);
+  canvas.height = Math.round(r.height * dpr);
+  if (zoom && (dx || dy)) d3.select(canvas).call(zoom.transform, d3.zoomIdentity.translate(t.x + dx, t.y + dy).scale(t.k));
+  draw();
+}
+
+// ---- pictures
+const photos = new Map(); // id -> {img, status: 'waiting' | 'loading' | 'ready' | 'failed'}
+let loading = 0, queue = [];
+
+const photoSrc = (n) => (data.live ? `/pic/${n.id}` : n.pic_url);
+
+/** The loaded photo, or null while it is queued, loading or unavailable. */
+function photo(n) {
+  if (!n.pic_url) return null;
+  let p = photos.get(n.id);
+  if (!p) photos.set(n.id, (p = { src: photoSrc(n), status: 'waiting' }));
+  if (p.status === 'failed' && data.live && p.url !== n.pic_url) p.status = 'waiting';
+  p.url = n.pic_url;
+  if (p.status === 'waiting' && !queue.includes(p)) queue.push(p);
+  return p.status === 'ready' ? p.img : null;
+}
+
+function loadPhotos() {
+  while (loading < 6 && queue.length) {
+    const p = queue.shift();
+    if (p.status !== 'waiting') continue;
+    p.status = 'loading';
+    loading++;
+    const done = (status) => { p.status = status; loading--; redraw(); };
+    p.img = Object.assign(new Image(), { referrerPolicy: 'no-referrer', onload: () => done('ready'), onerror: () => done('failed') });
+    p.img.src = p.src;
+  }
+}
+
+// ---- drawing
+function readColors() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (key) => css.getPropertyValue(key).trim();
+  col = { group: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => v('--c' + i)), text: v('--text'), bg: v('--bg'), muted: v('--muted'), accent: v('--accent'), ring: v('--ring'), female: v('--female'), male: v('--male') };
+}
+
+const redraw = () => { frame ||= requestAnimationFrame(draw); };
+
+function stroke(a, b, alpha, width, color) {
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = width / t.k;
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(px(a), py(a));
+  ctx.lineTo(px(b), py(b));
+  ctx.stroke();
+}
+
+function ring(n, radius, width, color) {
+  ctx.beginPath();
+  ctx.arc(px(n), py(n), radius, 0, 2 * Math.PI);
+  ctx.lineWidth = width;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+}
+
+function draw() {
+  cancelAnimationFrame(frame);
+  frame = 0;
+  if (!d3) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, size.w, size.h);
+  ctx.translate(t.x, t.y);
+  ctx.scale(t.k, t.k);
+  const tree = state.view === 'tree';
+  const focus = state.hover || state.selected;
+  const near = new Set(!focus ? [] : tree ? focus.links.map((f) => f.other) : webAdj.get(focus));
+  if (tree) {
+    for (const [a, b] of treeEdges) {
+      const on = a === focus || b === focus;
+      stroke(a, b, on ? 0.9 : 0.3, on ? 1.8 : 1, on ? col.accent : col.muted);
+    }
+    if (state.selected) for (const f of state.selected.links) stroke(state.selected, f.other, 0.22, 1, col.accent);
+  } else {
+    for (const l of webLinks) {
+      const on = !focus || l.source === focus || l.target === focus;
+      stroke(l.source, l.target, on ? 0.12 + 0.5 * (l.score / 100) : 0.03, 0.5 + 2 * (l.score / 100), col.muted);
+    }
+  }
+  // The tree is never dimmed, so its structure stays readable around a selection.
+  const lit = (n) => (tree || !focus || n === focus || near.has(n)) && (matchesFilter(n) || n === focus);
+  queue = []; // only what is on screen now is worth loading
+  for (const n of shown) {
+    const color = state.colorBy === 'gender' ? genderColor(n) : n.group == null ? col.muted : col.group[Math.abs(n.group) % col.group.length];
+    ctx.globalAlpha = lit(n) ? 1 : 0.15;
+    ctx.beginPath();
+    ctx.arc(px(n), py(n), n.r, 0, 2 * Math.PI);
+    ctx.fillStyle = n.private ? col.bg : color;
+    ctx.fill();
+    const x = px(n) * t.k + t.x, y = py(n) * t.k + t.y, r = n.r * t.k;
+    const img = r >= 8 && x > -r && x < size.w + r && y > -r && y < size.h + r ? photo(n) : null;
+    if (img) {
+      ctx.save();
+      ctx.clip();
+      ctx.drawImage(img, px(n) - n.r, py(n) - n.r, 2 * n.r, 2 * n.r);
+      ctx.restore();
+      ring(n, n.r, 2 / t.k, color);
+    } else if (n.private) ring(n, n.r, 2, color);
+    if (n.id === data.roles.connector) ring(n, n.r + 2 / t.k, 3 / t.k, col.ring);
+    if (n === state.selected) ring(n, n.r + 5 / t.k, 2.5 / t.k, col.accent);
+  }
+  loadPhotos();
+  drawLabels(focus, near, lit);
+}
+
+/** Labels in screen space, most important first, skipping any that would overlap. */
+function drawLabels(focus, near, lit) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.font = '500 12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = col.bg;
+  ctx.fillStyle = col.text;
+  const visible = new Set(shown);
+  const first = [state.hover, state.selected, seed].filter(Boolean);
+  const rest = bySize.filter((n) => lit(n) && (biggest.has(n) || t.k > 1.4 || near.has(n)));
+  const placed = [], done = new Set();
+  for (const n of [...first, ...rest]) {
+    if (done.has(n) || !visible.has(n)) continue;
+    done.add(n);
+    const x = px(n) * t.k + t.x, y = (py(n) + n.r) * t.k + t.y + 3;
+    if (x < 0 || x > size.w || y < 0 || y > size.h) continue;
+    const text = name(n), w = ctx.measureText(text).width;
+    const box = [x - w / 2 - 2, y, x + w / 2 + 2, y + 14];
+    const forced = n === state.hover || n === state.selected;
+    if (!forced && placed.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1])) continue;
+    placed.push(box);
+    ctx.strokeText(text, x, y);
+    ctx.fillText(text, x, y);
+  }
+}
+
+// ---- selection, panel and search
+function select(n, centre) {
+  state.selected = n;
+  renderPanel();
+  if (!d3) return;
+  resize();
+  if (n && state.view === 'web' && !shown.includes(n)) { rebuildWeb(); updateStatus(); }
+  if (n && centre) moveTo(px(n), py(n), Math.max(t.k, 1.5), true);
+  draw();
+}
+
+let panelKey = null, portrait = null;
+
+function renderPanel() {
+  const n = state.selected, panel = $('panel');
+  // Live updates arrive often; leave an unchanged panel alone so clicks, focus and the photo survive.
+  const key = JSON.stringify(n && [n.id, n.username, n.full_name, n.pic_url, n.verified, n.bio, n.followers, n.following, n.private, n.expanded,
+    state.hide, state.scores, data.roles, n === seed, data.live && [jobState(n.id, 'expand'), jobState(n.id, 'profile'), jobState(n.id, 'refresh'), jobState(n.id, 'sweep'), failures.get(n.id)],
+    n.links.slice(0, 10).map(({ other, link }) => [other.id, other.username, link.shared, link.score, link.label]),
+    n.gender, n.gender_p, n.gender_from, n.links.map(({ other }) => other.gender).join()]);
+  if (key === panelKey) return;
+  panelKey = key;
+  panel.classList.toggle('empty', !n);
+  if (!n) { panel.replaceChildren(el('p', { className: 'muted', textContent: 'Select a person to see their strongest links.' })); return; }
+  const num = (v) => (v == null ? 'unknown' : v.toLocaleString());
+  const badges = [['connector', 'Connects groups'], ['most_followed', 'Most followed']]
+    .filter(([key]) => data.roles[key] === n.id)
+    .map(([, text]) => el('span', { className: 'badge', textContent: text }));
+  const known = !state.hide; // names, bios and IDs all identify a person
+  const hidden = n.expanded ? 'Private account you follow: its lists were read with your login.'
+    : data.live ? 'Private account: lists are hidden, profile can still be loaded.' : 'Private account: their lists are hidden.';
+  const note = n.private ? hidden : n.expanded ? '' : 'Not expanded yet.';
+  const rows = n.links.slice(0, 10).map(({ other, link }) => {
+    const detail = `${link.shared} shared` + (state.scores ? `, score ${Math.round(link.score)}` : '');
+    return el('li', {}, el('button', { type: 'button', onclick: () => select(other, true) },
+      el('span', { className: 'who' }, el('span', { textContent: name(other) }), el('small', { textContent: detail })),
+      el('span', { className: 'chip', textContent: link.label })));
+  });
+  panel.replaceChildren(...[
+    el('div', { className: 'head' }, el('h2', { textContent: name(n) }),
+      el('button', { type: 'button', textContent: 'Close', onclick: () => select(null) })),
+    bigPhoto(n),
+    known && (n.full_name || n.verified) && el('p', { textContent: [n.full_name, n.verified && '\u2713'].filter(Boolean).join(' '), title: n.verified ? 'Verified' : '' }),
+    known && el('p', {}, el('a', { href: `https://www.instagram.com/${encodeURIComponent(n.username)}/`, target: '_blank', rel: 'noopener', textContent: `@${n.username}` })),
+    known && n.bio && el('p', { className: 'bio', textContent: n.bio }),
+    el('p', { className: 'muted', textContent: `${num(n.followers)} followers, ${num(n.following)} following` }),
+    known && idRow(n),
+    el('div', {}, ...badges),
+    ...genderRows(n),
+    el('p', { textContent: note, hidden: !note }),
+    ...liveControls(n),
+    rows.length ? el('ul', {}, ...rows) : el('p', { className: 'muted', textContent: 'No scored links.' }),
+  ].filter(Boolean));
+}
+
+function genderRows(n) {
+  const guess = n.gender
+    ? `${GENDER_WORDS[n.gender]}${n.gender_from === 'fix' ? '' : ` \u00b7 ${Math.round(n.gender_p * 100)}%`} \u00b7 ${GENDER_FROM[n.gender_from]}`
+    : n.gender_from === 'fix' ? 'Gender: unknown \u00b7 set by you' : 'Gender: unknown';
+  const rows = [el('p', { className: 'muted' }, el('span', { className: 'dot', style: `background:${genderColor(n)}` }), el('span', { textContent: guess }))];
+  if (data.live) {
+    const fix = (gender, label) => el('button', { type: 'button', textContent: label,
+      ariaPressed: String(n.gender_from === 'fix' && genderOf(n) === (gender || 'unknown')), onclick: () => fixGender(n, gender) });
+    rows.push(el('div', { className: 'fix', role: 'group', ariaLabel: 'Correct the guess' },
+      ...[fix('female', 'Female'), fix('male', 'Male'), fix('unknown', 'Unknown'),
+        n.gender_from === 'fix' && el('button', { type: 'button', textContent: 'Guess again', onclick: () => fixGender(n, null) })].filter(Boolean)));
+  } else if (!state.hide) {
+    rows.push(el('p', { className: 'muted', textContent: `Wrong? instatree gender ${n.username} female|male|unknown` }));
+  }
+  const mix = mixView(n.links.map(({ other }) => other), 'Their links');
+  if (mix) rows.push(el('p', {}, el('span', { className: 'muted', textContent: 'Their links: ' }), mix));
+  return rows.filter(Boolean);
+}
+
+async function fixGender(n, gender) {
+  try {
+    const response = await fetch('/api/gender', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: n.id, gender }) });
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `HTTP ${response.status}`);
+  } catch (error) {
+    fail({ id: n.id, action: 'gender', username: n.username, message: error.message });
+  }
+}
+
+function bigPhoto(n) {
+  if (!n.pic_url) return null;
+  const src = photoSrc(n);
+  if (portrait?.dataset.src !== src || portrait.dataset.failed) {
+    portrait = el('img', { className: 'photo', alt: '', referrerPolicy: 'no-referrer', src, onerror: (e) => { e.target.dataset.failed = '1'; e.target.remove(); } });
+    portrait.dataset.src = src;
+  }
+  return portrait;
+}
+
+function idRow(n) {
+  const copy = el('button', { type: 'button', textContent: 'Copy', onclick: () => navigator.clipboard?.writeText(n.id).then(() => { copy.textContent = 'Copied'; }) });
+  return el('p', { className: 'id' }, el('span', { textContent: `ID ${n.id}` }), copy);
+}
+
+// ---- live updates (live mode only)
+const ACTIONS = { expand: 'Expanding', refresh: 'Refreshing', profile: 'Loading profile of', add: 'Adding', sweep: 'Searching followers of', gender: 'Correcting' };
+const pending = new Set(), failures = new Map();
+let jobs = [], progress = null, activeId = null, errors = [], awaiting = null;
+
+// "add" jobs have no ID until the username is looked up, so those are matched by username.
+const sameJob = (a, b) => a.action === b.action &&
+  (a.id != null && b.id != null ? a.id === b.id : !!a.username && a.username.toLowerCase() === b.username?.toLowerCase());
+
+/** 'Running\u2026', 'Queued' or '' for one person's job. */
+function jobState(id, action) {
+  const job = { id, action }, i = jobs.findIndex((j) => sameJob(j, job));
+  if (i === 0 || (progress && sameJob(progress, job))) return 'Running\u2026';
+  return i > 0 || pending.has(`${action}:${id}`) ? 'Queued' : '';
+}
+
+function liveControls(n) {
+  if (!data.live) return [];
+  const button = (action, label) => {
+    const busy = jobState(n.id, action);
+    return el('button', { type: 'button', disabled: !!busy, textContent: busy ? `${label}: ${busy}` : label, onclick: () => post(action, { id: n.id }, n.id) });
+  };
+  const error = failures.get(n.id);
+  return [
+    el('p', {},
+      ...[!n.private && !n.expanded && button('expand', 'Expand (following + followers)'),
+        button('profile', 'Load profile'),
+        (n.expanded || n === seed) && button('refresh', 'Refresh lists'),
+        !n.private && (n.expanded || n === seed) && button('sweep', 'Find hidden followers')].filter(Boolean).flatMap((b) => [b, ' '])),
+    ...(error ? [el('p', { className: 'error', textContent: state.hide ? 'The last request failed.' : error })] : []),
+  ];
+}
+
+/** Queue a job on the server; its progress and result arrive as events. */
+async function post(action, body, id) {
+  const key = `${action}:${id}`;
+  pending.add(key);
+  failures.delete(id);
+  renderPanel();
+  try {
+    const response = await fetch(`/api/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const reply = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(reply.error || `HTTP ${response.status}`);
+    if (!reply.queued) pending.delete(key);
+  } catch (error) {
+    pending.delete(key);
+    fail({ id, action, username: body.username, message: error.message });
+  }
+  renderPanel();
+}
+
+function fail({ id, action, username, message }) {
+  errors = [...errors.slice(-3), { id, action, username, message }];
+  if (id != null) failures.set(id, message);
+  if (action === 'add') awaiting = null;
+  renderStrip();
+  renderPanel();
+}
+
+/** How a job's person is written, respecting "Hide names". */
+function jobName(job) {
+  const n = byId.get(job.id);
+  if (state.hide) return n ? name(n) : 'someone';
+  const username = job.username || n?.username;
+  return username ? `@${username}` : 'someone';
+}
+
+function renderStrip() {
+  const running = jobs[0] || progress;
+  let text = '';
+  if (running) {
+    text = `${ACTIONS[running.action] || running.action} ${jobName(running)}`;
+    const current = progress && sameJob(progress, running);
+    if (running.action === 'sweep') {
+      text = `Searching ${jobName(running)}'s followers`;
+      if (current) text += ` \u00b7 "${progress.query}" (${progress.page}/${progress.total}) \u00b7 ${progress.people.toLocaleString()} new`;
+    } else if (current) {
+      const { step, page, people } = progress;
+      text += ` \u00b7 ${step}${step !== 'profile' && page ? ` page ${page}` : ''}`;
+      if (people) text += ` \u00b7 ${people.toLocaleString()} ${people === 1 ? 'person' : 'people'}`;
+    }
+  }
+  const waiting = jobs.slice(1);
+  $('job').textContent = text;
+  $('next').textContent = waiting.length ? `next: ${waiting.slice(0, 5).map(jobName).join(', ')}${waiting.length > 5 ? ` +${waiting.length - 5} more` : ''}` : '';
+  $('errors').replaceChildren(...errors.map((error) => el('p', { className: 'error' },
+    el('span', { textContent: state.hide ? `${ACTIONS[error.action] || 'Request'} failed.` : `${ACTIONS[error.action] || 'Request'} ${jobName(error)} failed: ${error.message}` }),
+    el('button', { type: 'button', textContent: 'Dismiss', onclick: () => { errors = errors.filter((e) => e !== error); renderStrip(); } }))));
+  $('job').hidden = !text;
+  $('next').hidden = !waiting.length;
+  $('strip').hidden = !text && !waiting.length && !errors.length;
+}
+
+/** Take in a new graph without disturbing the camera, the selection or anyone's position. */
+function merge(graph) {
+  const old = byId, wasEmpty = !nodes.length;
+  load(graph);
+  let added = 0;
+  for (const n of nodes) {
+    if (old.has(n.id)) continue;
+    const from = old.get(activeId) || old.get(n.parent);
+    if (!from) continue;
+    // A small spiral, so a page of new people does not start on one point.
+    const angle = ++added * 2.4, gap = 6 + 3 * Math.sqrt(added);
+    Object.assign(n, { x: from.x + gap * Math.cos(angle), y: from.y + gap * Math.sin(angle), tx: from.tx, ty: from.ty });
+  }
+  state.selected = (state.selected && byId.get(state.selected.id)) || null;
+  state.hover = (state.hover && byId.get(state.hover.id)) || null;
+  if (!minTouched) $('min').value = defaultMinimum();
+  fillNames();
+  renderRoles();
+  renderPanel();
+  renderStrip();
+  if (nodes.length) $('note').hidden = !!d3;
+  if (d3) {
+    if (wasEmpty) { layoutTree(); setView(state.view); }
+    else {
+      if (treeShape() !== treeKey) relayout();
+      if (state.view === 'web') rebuildWeb(true);
+      else shown = nodes;
+      updateStatus();
+      draw();
+    }
+  }
+  const found = awaiting && nodes.find((n) => n.username.toLowerCase() === awaiting);
+  if (found) {
+    awaiting = null;
+    select(found);
+    // Centre once the new person has glided into place.
+    setTimeout(() => { if (d3 && state.selected === found) moveTo(px(found), py(found), Math.max(t.k, 1.5), true); }, 450);
+  }
+}
+
+function listen() {
+  const source = new EventSource('/api/events');
+  // The browser's own connection errors are also "error" events, without data.
+  const on = (type, handle) => source.addEventListener(type, (e) => { if (e.data) handle(JSON.parse(e.data)); });
+  const finish = (job) => {
+    pending.delete(`${job.action}:${job.id}`);
+    jobs = jobs.filter((j) => !sameJob(j, job));
+    if (progress && sameJob(progress, job)) progress = null;
+  };
+  // On (re)connecting the server sends its queue but no graph, so fetch what may have been missed.
+  let graphs = 0;
+  source.addEventListener('open', async () => {
+    jobs = []; progress = null; pending.clear(); renderStrip(); renderPanel();
+    const before = graphs;
+    const graph = await fetch('/api/graph').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (graph && graphs === before) merge(graph);
+  });
+  on('graph', (graph) => { graphs++; merge(graph); });
+  on('progress', (p) => { progress = p; activeId = p.id; renderStrip(); renderPanel(); });
+  on('queue', (q) => {
+    jobs = q.jobs;
+    for (const j of jobs) pending.delete(`${j.action}:${j.id}`);
+    if (jobs[0]) activeId = jobs[0].id;
+    if (progress && !(jobs[0] && sameJob(progress, jobs[0]))) progress = null;
+    renderStrip();
+    renderPanel();
+  });
+  on('done', (job) => { finish(job); failures.delete(job.id); renderStrip(); renderPanel(); });
+  on('error', (job) => {
+    // The queue still lists the failed job first, which is where its username is.
+    const running = jobs[0]?.action === job.action ? jobs[0] : null;
+    const failed = { ...job, username: job.username || running?.username };
+    finish(failed);
+    fail(failed);
+  });
+}
+
+let rolesKey = '';
+function renderRoles() {
+  const roles = [['connector', 'Connector'], ['most_followed', 'Most followed']].filter(([key]) => byId.has(data.roles[key]));
+  const changed = JSON.stringify([state.hide, roles.map(([key]) => [key, data.roles[key], byId.get(data.roles[key]).username])]);
+  if (changed === rolesKey) return;
+  rolesKey = changed;
+  $('roles').replaceChildren(...roles
+    .map(([key, label]) => {
+      const n = byId.get(data.roles[key]);
+      return el('button', { type: 'button', textContent: `${label}: ${state.hide ? name(n) : '@' + n.username}`, onclick: () => select(n, true) });
+    }));
+}
+
+let namesKey = '';
+function fillNames() {
+  const all = nodes.map(name), changed = all.join('\n');
+  if (changed === namesKey) return;
+  namesKey = changed;
+  $('names').replaceChildren(...all.map((value) => el('option', { value })));
+}
+
+/** Exact match while typing; Enter also accepts a partial one. */
+function search(partial) {
+  const q = $('search').value.trim().toLowerCase();
+  if (!q) return;
+  const found = nodes.find((n) => name(n).toLowerCase() === q) || (partial && nodes.find((n) => name(n).toLowerCase().includes(q)));
+  if (found && (partial || found !== state.selected)) select(found, true);
+  if (partial && !found && data.live) offerAdd();
+}
+
+/** Offer to fetch a username that is not in the graph yet. */
+function offerAdd() {
+  const username = $('search').value.trim().replace(/^@/, '');
+  if (!/^[A-Za-z0-9._]{1,30}$/.test(username)) return;
+  const wanted = username.toLowerCase(), known = nodes.find((n) => n.username.toLowerCase() === wanted);
+  if (known) { select(known, true); return; }
+  Object.assign($('add'), {
+    hidden: false,
+    textContent: `Add @${username} to the graph`,
+    onclick: () => { $('add').hidden = true; awaiting = wanted; post('add', { username }, null); },
+  });
+}
+
+$('tree').onclick = () => setView('tree');
+$('web').onclick = () => setView('web');
+$('min').value = defaultMinimum();
+$('min').oninput = () => { minTouched = true; if (d3) { rebuildWeb(); updateStatus(); draw(); } };
+$('search').oninput = () => { $('add').hidden = true; search(false); };
+$('search').onkeydown = (e) => { if (e.key === 'Enter') search(true); };
+$('hide').onchange = (e) => { state.hide = e.target.checked; $('search').value = ''; fillNames(); renderRoles(); renderPanel(); renderStrip(); draw(); };
+$('colorBy').onchange = (e) => { state.colorBy = e.target.value; draw(); };
+$('genderFilter').onchange = (e) => { state.gender = e.target.value; draw(); };
+$('scores').onchange = (e) => { state.scores = e.target.checked; renderPanel(); if (d3) updateStatus(); };
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.selected) select(null); });
+
+// ---- start
+function hit(x, y) {
+  let best = null, bestDist = Infinity;
+  for (const n of shown) {
+    const d = Math.hypot(px(n) * t.k + t.x - x, py(n) * t.k + t.y - y);
+    if (d < Math.max(10, n.r * t.k + 4) && d < bestDist) { best = n; bestDist = d; }
+  }
+  return best;
+}
+
+function start() {
+  d3 = window.d3;
+  $('note').hidden = nodes.length > 0;
+  readColors();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readColors(); draw(); });
+  const degree = (n) => webAdj.get(n).size;
+  sim = d3.forceSimulation()
+    .force('link', d3.forceLink().distance((l) => 110 - 0.8 * l.score).strength((l) => (0.1 + l.score / 200) / Math.sqrt(Math.min(degree(l.source), degree(l.target)))))
+    .force('charge', d3.forceManyBody().strength(-120).distanceMax(400))
+    .force('x', d3.forceX().strength(0.05))
+    .force('y', d3.forceY().strength(0.05))
+    .force('collide', d3.forceCollide((n) => n.r + 2))
+    .alphaDecay(0.04)
+    .on('tick', redraw)
+    .stop();
+
+  // Drag is bound first so that pressing on a person moves them instead of panning.
+  const drag = d3.drag()
+    .clickDistance(4)
+    .subject((e) => { const n = hit(e.x, e.y); return n && { n, x: px(n) * t.k + t.x, y: py(n) * t.k + t.y }; })
+    .on('drag', (e) => {
+      const { n } = e.subject, x = (e.x - t.x) / t.k, y = (e.y - t.y) / t.k;
+      if (state.view === 'tree') { n.tx = x; n.ty = y; redraw(); return; }
+      n.fx = x; n.fy = y;
+      if (reduceMotion) { n.x = x; n.y = y; redraw(); } else sim.alphaTarget(0.2).restart();
+    })
+    .on('end', (e) => { e.subject.n.fx = e.subject.n.fy = null; sim.alphaTarget(0); });
+  zoom = d3.zoom().clickDistance(4).scaleExtent([0.02, 8]).on('zoom', (e) => { t = e.transform; redraw(); });
+  d3.select(canvas).call(drag).call(zoom);
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    const n = hit(e.offsetX, e.offsetY);
+    canvas.style.cursor = n ? 'pointer' : 'grab';
+    if (n !== state.hover) { state.hover = n; redraw(); }
+  });
+  canvas.addEventListener('pointerleave', () => { state.hover = null; redraw(); });
+  canvas.addEventListener('click', (e) => select(hit(e.offsetX, e.offsetY)));
+  canvas.addEventListener('keydown', (e) => {
+    const pan = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
+    const view = d3.select(canvas);
+    if (pan) view.call(zoom.translateBy, pan[0] / t.k, pan[1] / t.k);
+    else if (e.key === '+' || e.key === '=') view.call(zoom.scaleBy, 1.3);
+    else if (e.key === '-') view.call(zoom.scaleBy, 1 / 1.3);
+    else if (e.key === '0') fit();
+    else return;
+    e.preventDefault();
+  });
+
+  layoutTree();
+  setView(state.view);
+  new ResizeObserver(resize).observe($('stage'));
+}
+
+fillNames();
+renderRoles();
+renderPanel();
+if (data.live) listen();
+if (!nodes.length) $('note').textContent = data.live ? 'Nobody here yet. Type a username in the search box and press Enter.' : 'There is nobody in this network.';
+if (nodes.length || data.live) {
+  const script = el('script', { src: D3_URL });
+  script.onload = start;
+  script.onerror = () => { $('note').textContent = 'The graph library (d3) could not be loaded. Check your connection and reload. Search still opens a person.'; };
+  document.head.append(script);
+}
+</script>
+</body>
+</html>

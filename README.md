@@ -1,0 +1,143 @@
+# instatree
+
+Give it one Instagram username and it builds a friendship tree: who follows whom, how strongly each pair is linked, and how deep the network goes within a crawl budget.
+
+## Install
+
+Install [uv](https://docs.astral.sh/uv/), then run this in the project folder:
+
+```
+uv sync
+```
+
+To try it without an Instagram account, crawl a fake network:
+
+```
+uv run instatree demo --people 139 --budget 300 --out out
+```
+
+This writes `out/graph.json` and `out/index.html`, which you can open in a browser.
+
+## Log in
+
+Use a spare account. The default asks for your password (and a two-factor code if you have one):
+
+```
+uv run instatree login your_spare_account
+```
+
+The password is never stored, only the session. On the first login Instagram may ask "was this you?"; approve it in the app and run the command again.
+
+Or reuse a Firefox that is logged in to instagram.com:
+
+```
+uv run instatree login your_spare_account --firefox
+uv run instatree login your_spare_account --firefox --firefox-profile PATH
+```
+
+Or use Chrome, Edge or Brave. Their saved cookies are locked to the browser on Windows, so instatree opens a window of its own with a separate profile; log in to Instagram there once. Later logins reuse that profile without showing a window if it is still logged in, and instatree closes the browser as soon as it has the cookies:
+
+```
+uv run instatree login your_spare_account --browser chrome
+uv run instatree login your_spare_account --browser edge
+```
+
+Or paste the cookie: open DevTools (F12), go to Application > Cookies > `https://www.instagram.com`, copy the value of `sessionid` and paste it at the hidden prompt:
+
+```
+uv run instatree login your_spare_account --cookie
+```
+
+The `sessionid` value and the saved session give full access to the account. Never share them.
+
+## Crawl
+
+Start with a small budget:
+
+```
+uv run instatree crawl batch_page --budget 5 --session-user your_spare_account
+```
+
+The budget is the number of new people whose following lists are fetched. Everything fetched is saved in `instatree.db`, so running the command again continues where it stopped and does not fetch cached lists twice. If Instagram blocks you or `--max-requests` (default 300) is reached, the tree is built from what is cached. Wait a while, then run the same command again.
+
+Other options: `--mode auto|hub|person`, `--db FILE`, `--out FOLDER`.
+
+By default `crawl` and `export-me` use the same endpoints as the Instagram website; `--source instaloader` uses Instaloader instead.
+
+## Live mode
+
+After a crawl, open the tree from a local server:
+
+```
+uv run instatree serve batch_page --session-user your_spare_account
+```
+
+Then open the printed address (`http://127.0.0.1:8765/`). Selecting a person who has not been expanded shows an **Expand (following + followers)** button, which fetches their lists from Instagram and rebuilds the tree. It is paced like a crawl and can take a few minutes. `--max-requests` (default 300) caps the whole server run; restart to continue.
+
+Profile pictures are downloaded once and cached on your computer (in the user cache folder, `instatree/pics`). The server listens on `127.0.0.1` only; keep it that way and do not expose it through a proxy or tunnel. Do not share pictures or bios without the consent of the people shown.
+
+## Hidden followers
+
+Instagram's follower lists are incomplete: a page with 167 followers may list only about 120. Its follower search turns up some of the missing ones. **Find hidden followers** in live mode, or `uv run instatree sweep USERNAME --session-user your_spare_account`, searches the followers for every letter, digit, `_` and `.` (38 searches or more, paced like a crawl) and adds whoever it finds. Nobody is removed, and some followers may still be missing.
+
+## Friends can add their own lists
+
+Private accounts can only be read by their followers. Each friend can run this on their own computer, with their own login:
+
+```
+uv run instatree login their_account
+uv run instatree export-me batch_page --session-user their_account --out me.json
+```
+
+The file holds their profile and only the accounts they follow that are in the circle of `batch_page`, follow them back, or are `batch_page` itself. They send you `me.json`. Keep the files you receive in `exports/` (git ignores it), then merge and crawl again:
+
+```
+uv run instatree merge instatree.db exports/me.json
+uv run instatree crawl batch_page --session-user your_spare_account
+```
+
+## What the scores mean
+
+Each pair of accounts gets a score from 0 to 100.
+
+- **Mutual** (both follow each other): starts at 50, dropping toward 35 as the bigger account grows from 1,000 to 5,000 followings.
+- **One-way or unconfirmed**: starts from the follower-to-followed ratio of follower counts (roughly 5 to 30), and is capped at 45.
+- **Circle**: up to 35 points for shared mutual friends, discounted when those friends are very popular.
+- **Pickiness**: up to 15 points for accounts that follow few people.
+
+Labels: `close`, `friends`, `acquaintance` for mutual links; `likely`, `one-sided` for one-way links; `unconfirmed` when the other side was not checked. A score is a guess from follow lists, not a fact about a friendship.
+
+The tree is a maximum spanning tree of these scores, rooted at the seed. Groups come from Louvain community detection.
+
+## Likely gender
+
+Choose **Colour: Likely gender** in the viewer, or **Show** to pick out likely women, men or unknown. The toolbar shows the mix of everyone on screen, and the side panel shows the mix of a person's links.
+
+Each guess is a probability, not a fact, and comes from the first of these that is sure enough (75% or more):
+
+1. your correction
+2. pronouns in the bio (`she/her`, `he/him`)
+3. a first name in the display name, or a title or second word such as Smt, Kaur or Kumar
+4. a name at the start of the username (`riya.sharma_07`)
+5. the ending of the display name's first word, for names the table lacks
+
+Anything else is unknown, including pages and brands. The name table counts women and men per first name in the Indian electoral rolls (about 40,000 names, 475 million records), so it suits Indian names best. On a separate list of Indian names, about 88% of guesses were right, and some of the misses were that list's own mistakes.
+
+Correct a wrong guess with the buttons in live mode, or:
+
+```
+uv run instatree gender someone_username male      # female, male, unknown, or clear
+```
+
+## Safety
+
+- Instagram may flag, limit or ban accounts that automate requests. Use a spare account, at your own risk.
+- Requests are paced 3 to 6 seconds apart.
+- `--max-requests` caps one run. Keep it low.
+
+## Privacy
+
+- Everything stays on your computer. Nothing is uploaded.
+- Get consent from the people shown before you share a page or an export.
+- Never commit session files, `*.db`, `out/`, export files or raw captures.
+- Gender guesses are for counting and colouring. Don't use them to decide anything about a person.

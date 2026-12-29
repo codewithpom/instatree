@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "instatree"
+version = "0.1.0"
+description = "Build a scored friendship tree from one Instagram account."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "instaloader>=4.16.1",
+    "networkx",
+    "numpy",
+    "platformdirs>=4.16.0",
+    "questionary>=2.1.1",
+    "rich>=15.0.0",
+    "scipy",
+    "typer",
+    "websocket-client>=1.9.2",
+]
+
+[project.scripts]
+instatree = "instatree.cli:app"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/instatree"]
+
+[tool.ruff]
+line-length = 110
