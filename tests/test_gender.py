@@ -6,7 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from instatree.cli import app, graph_data
-from instatree.gender import FEMALE, MALE, guess, letters, name_table, pattern_share
+from instatree.gender import FEMALE, MALE, female_share, guess, letters, name_lists, name_table, pattern_share
 from instatree.models import Network, Person
 from instatree.store import Store
 
@@ -221,6 +221,37 @@ def test_fonts_and_symbols_get_guesses():
 
 def test_pronouns_in_the_display_name_count():
     assert g(full_name="~ §h@¥. she/her").gender == FEMALE
+
+
+def test_name_lists_fill_gaps_only():
+    assert len(name_lists()) > 40_000
+    assert g(full_name="Ankan Banik").gender == MALE  # in no other table
+    assert g(full_name="Piyali Manna").gender == FEMALE
+    # A label the name's ending speaks against is not used.
+    assert name_lists()["tiyasa"] == "f"
+    assert g(full_name="Tiyasa").gender is None
+    # Nor is a known mistake in the lists.
+    assert name_lists()["agnibha"] == "f"
+    assert g(full_name="Agnibha Biswas").gender != FEMALE
+    assert g(full_name="Priya").gender == FEMALE
+
+
+def test_an_even_world_share_without_roll_records_is_a_gap():
+    assert "srijita" not in name_table()
+    assert female_share("srijita") is None
+    assert g(full_name="Srijita Das").source == "pattern"
+    assert g(full_name="Srijita Das").gender == FEMALE
+
+
+def test_ordinary_words_are_not_guessed_by_their_ending():
+    assert g(full_name="Football Challenge").gender is None
+    assert g(full_name="Physics Planet").gender is None
+
+
+def test_leading_fillers_are_skipped():
+    assert g(full_name="Itz_Archit").gender == MALE
+    assert g(full_name="itz Riya").gender == FEMALE
+    assert g(full_name="Not Funny").gender is None
 
 
 def test_digits_stand_for_letters_only_in_known_names():

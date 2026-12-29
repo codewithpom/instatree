@@ -30,5 +30,21 @@ Dictionary 2.0 (WGND 2.0), which pools national name statistics and name lists f
   name padded to 12 bytes, records sorted so they can be searched by halves.
   sha256 of the file: 5ae421334cc052c5c3ccaae1f30cb073e59bf33a6bc45328ef3497865073e783
 
+# names_lists.tsv.gz
+
+43,045 words labelled "f" (woman's name), "m" (man's name) or "-" (an ordinary word or place).
+
+- Source: shisha-07, Indian Names & Gender Dataset, Apache License 2.0,
+  huggingface.co/datasets/shisha-07/Indian_Names_with_Gender_Dataset,
+  revision 987b6a5e0b528cb5b7e568f3f59414c5e923f495, sha256 of the CSV
+  aaa2307669060aadd180ba016775952158e7402850df4cacddcb8682289780c5
+- Source: Faruk Ahmad, Bengali Female VS Male Names, Academic Free License 3.0,
+  huggingface.co/datasets/faruk/bengali-names-vs-gender,
+  revision ca5782a21d5111b3c8a8d0046c70c5e490bb3b02, sha256 of the CSV
+  208c5cb6cb1ba86127326835be0530f035881c3c1b40a989850b76ece7938d4b
+- Changes: names spelt in lowercase Latin letters, first names only, words under 3 letters
+  and words with more than one label left out, labels renamed, both lists merged and gzipped.
+  sha256 of the file: d6b6ea8b48251f58d9690b319ad230f3a97e2368cae70a3dffc92adde4fb95e9
+
 The shares in both tables describe names across many people. They say nothing about any one
 person's gender, and third-gender records are not included in either source.

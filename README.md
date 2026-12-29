@@ -136,10 +136,11 @@ Each guess is a probability, not a fact, and comes from the first of these that 
 4. a name at the start of the username (`riya.sharma_07`)
 5. the ending of the display name's first word, for names the tables lack
 
-Anything else is unknown, including pages and brands. Two name tables are used, and where both know a name their shares are averaged:
+Anything else is unknown, including pages and brands. Two name tables are used, and where both know a name their shares are averaged. Two name lists fill the gaps:
 
 - the Indian electoral rolls (naampy, CC0): women and men per first name, about 40,000 names from 475 million records
 - WIPO's World Gender-Name Dictionary 2.0 (CC BY 3.0 IGO): 2.1 million names from 195 countries, which fills in names the rolls lack (many Bengali names, for example) and corrects names the rolls record noisily
+- 29,000 Indian names labelled male or female (shisha-07, Apache 2.0, and faruk's Bengali names, AFL 3.0), used only for names the tables lack or can't call, and only when the name's ending doesn't point the other way. The first also lists 14,000 ordinary words, which are never guessed by their ending
 
 On a separate list of 7,000 Indian names, the two tables together guess 88% of names (up from 68% with the rolls alone), and 88% of those guesses match the list. Some of the misses are the list's own mistakes.
 

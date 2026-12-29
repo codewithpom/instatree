@@ -24,6 +24,7 @@ from bisect import bisect_left
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
+from itertools import dropwhile
 
 from instatree.models import Person
 
@@ -43,6 +44,8 @@ _NOT_NAMES = {
     "university", "world",
 }  # fmt: skip
 _HONORIFICS = {"dr", "er", "adv", "prof", "the"}
+# Words put before a name for effect: "itz Riya", "Cute Rahul".
+_FILLERS = {"itz", "itzz", "itx", "itxx", "its", "iam", "cute", "myself", "only", "just", "hey", "hello"}
 # Titles before a name, and words after a first name, that say which it is.
 _TITLES = {
     "mrs": FEMALE, "ms": FEMALE, "miss": FEMALE, "smt": FEMALE, "shrimati": FEMALE, "ku": FEMALE,
@@ -123,6 +126,13 @@ def world_table() -> _WorldTable:
     return _WorldTable(
         gzip.decompress(files(__package__).joinpath("data", "names_world.bin.gz").read_bytes())
     )
+
+
+@cache
+def name_lists() -> dict[str, str]:
+    """Word -> "f", "m" or "-" (an ordinary word or a place, not a name), from two labelled lists."""
+    data = files(__package__).joinpath("data", "names_lists.tsv.gz").read_bytes()
+    return dict(line.split("\t") for line in gzip.decompress(data).decode("ascii").splitlines()[1:])
 
 
 @cache
@@ -289,6 +299,9 @@ def letters(text: str) -> str:
 
 _ROLLS_SURE = 0.1  # the rolls settle a name when at most this share is the other gender
 _ROLLS_ENOUGH = 200  # ... out of at least this many records
+_WORLD_EVEN = 0.1  # a world share this close to even, with no roll records, says nothing
+_LIST_MISTAKES = {"agnibha"}  # labelled a woman's name, but it is a man's
+_LIST_SHARE = {"f": 0.88, "m": 0.12}  # about nine in ten of the lists' labels match the other tables
 
 
 def female_share(name: str) -> float | None:
@@ -298,18 +311,49 @@ def female_share(name: str) -> float | None:
     about a name with enough records, they win: Joy and Anik are men's names in India
     whatever they are elsewhere. Otherwise, with both, their mean. A stretched spelling
     ("Niirmalya", "Riyaaa") is read as the plain one when only that is known.
+
+    The name lists give one label with no counts, so they only speak where the tables can't
+    say (see _listed_share).
+    A world share about even with no roll records ("Arghya") is a gap, not a mixed name.
     """
     for spelling in _spellings(name):
-        counts = name_table().get(spelling)
-        world = world_table().share(spelling) if spelling.isascii() else None
-        if counts is None and world is None:
-            continue
-        if counts is None:
-            return world
-        rolls = (counts[0] + 1) / (counts[0] + counts[1] + 2)
-        sure = min(rolls, 1 - rolls) <= _ROLLS_SURE and sum(counts) >= _ROLLS_ENOUGH
-        return rolls if world is None or sure else (rolls + world) / 2
+        share = _table_share(spelling)
+        if share is None or 1 - THRESHOLD < share < THRESHOLD:
+            if (listed := _listed_share(spelling)) is not None:
+                return listed
+            if share is not None and spelling not in name_table() and abs(share - 0.5) <= _WORLD_EVEN:
+                continue
+        if share is not None:
+            return share
     return None
+
+
+def _listed_share(spelling: str) -> float | None:
+    """The female share a name list's label stands for, or None when it can't be trusted.
+
+    Never against enough roll records (a name the rolls show as mixed is mixed), nor against
+    the name's ending: where the two point different ways ("Tiyasa"), the name stays unknown.
+    """
+    listed = _LIST_SHARE.get(name_lists().get(spelling, ""))
+    if (
+        listed is None
+        or spelling in _LIST_MISTAKES
+        or sum(name_table().get(spelling, (0, 0))) >= _ROLLS_ENOUGH
+    ):
+        return None
+    ending = pattern_share(spelling)
+    return listed if ending is None or (ending - 0.5) * (listed - 0.5) >= 0 else None
+
+
+def _table_share(spelling: str) -> float | None:
+    """The female share for one spelling from the rolls and the world table."""
+    counts = name_table().get(spelling)
+    world = world_table().share(spelling) if spelling.isascii() else None
+    if counts is None:
+        return world
+    rolls = (counts[0] + 1) / (counts[0] + counts[1] + 2)
+    sure = min(rolls, 1 - rolls) <= _ROLLS_SURE and sum(counts) >= _ROLLS_ENOUGH
+    return rolls if world is None or sure else (rolls + world) / 2
 
 
 def _spellings(name: str) -> list[str]:
@@ -336,8 +380,10 @@ def pattern_share(name: str) -> float | None:
 
 
 def _could_be_name(word: str) -> bool:
-    """Whether a word not in the table may still be a first name: not "bkdq", "travel", "studio"."""
-    return 3 <= len(word) <= 15 and bool(re.search("[aeiouy]", word)) and word not in _NOT_NAMES
+    """Whether a word not in the table may still be a first name: not "bkdq", "travel", "yoga"."""
+    if word in _NOT_NAMES or name_lists().get(word) == "-":
+        return False
+    return 3 <= len(word) <= 15 and bool(re.search("[aeiouy]", word))
 
 
 def _decide(share: float | None, source: str) -> Guess | None:
@@ -350,12 +396,13 @@ def _decide(share: float | None, source: str) -> Guess | None:
 
 
 def _name_words(full_name: str | None) -> list[str]:
-    """The words of a display name, titles kept, initials and honorifics left out."""
-    return [
+    """The words of a display name, titles kept, initials, honorifics and leading fillers left out."""
+    words = [
         w
         for w in letters(_read_digits(_fold(full_name or ""))).split()
         if (len(w) >= 3 or w in _TITLES) and w not in _HONORIFICS
     ]
+    return list(dropwhile(_FILLERS.__contains__, words))
 
 
 def _from_name(words: list[str]) -> Guess | None:
