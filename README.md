@@ -133,10 +133,10 @@ Each guess is a probability, not a fact, and comes from the first of these that 
 1. your correction
 2. pronouns in the bio (`she/her`, `he/him`)
 3. a first name in the display name, or a title or second word such as Smt, Kaur or Kumar
-4. a name at the start of the username (`riya.sharma_07`)
-5. the ending of the display name's first word, for names the tables lack
+4. a name in the username (`riya.sharma_07`, `m.anvisha`)
+5. another spelling or the ending of the display name's first word, for names the tables lack
 
-Anything else is unknown, including pages and brands. Two name tables are used, and where both know a name their shares are averaged. Two name lists fill the gaps:
+Anything else is unknown, including pages and brands. "Vivek Sharma | Travel Creator" is read as Vivek, while "Rahul Verma Fans" and "QVX Studio" are pages. Two name tables are used, and where both know a name their shares are averaged. Two name lists fill the gaps:
 
 - the Indian electoral rolls (naampy, CC0): women and men per first name, about 40,000 names from 475 million records
 - WIPO's World Gender-Name Dictionary 2.0 (CC BY 3.0 IGO): 2.1 million names from 195 countries, which fills in names the rolls lack (many Bengali names, for example) and corrects names the rolls record noisily
@@ -144,9 +144,9 @@ Anything else is unknown, including pages and brands. Two name tables are used, 
 
 On a separate list of 7,000 Indian names, the two tables together guess 88% of names (up from 68% with the rolls alone), and 88% of those guesses match the list. Some of the misses are the list's own mistakes.
 
-Names written in Indian scripts (Bengali, Devanagari, Gurmukhi, Gujarati, Odia and the southern scripts) are spelt in Latin letters first, so "প্রদীপ্ত" is read as Pradipta. Stretched spellings ("Niirmalya", "Riyaaa") are read as the plain name. Where the electoral rolls are clear about a name, they win over the world table: Joy and Anik are men's names in India. Names in Arabic or Urdu script are not read yet.
+Names written in Indian scripts (Bengali, Devanagari, Gurmukhi, Gujarati, Odia and the southern scripts) are spelt in Latin letters first, so "প্রদীপ্ত" is read as Pradipta. Stretched spellings ("Niirmalya", "Riyaaa") are read as the plain name. Where the electoral rolls are clear about a name, they win over the world table: Joy and Anik are men's names in India. Common first names in Arabic or Urdu script are read from a table of about 300 spellings; most other words in those scripts are left out, because their short vowels are not written.
 
-Fancy fonts and symbols are read as plain letters: "ᴘʀɪʏᴀ", "🅼🅰🅽🅾🅹", "ᏗᎷᎥᏖ", "~$hìvâm®~" and "S O U M I K". Digits count as letters only where that gives a known name, so "v1shal" is Vishal.
+Fancy fonts and symbols are read as plain letters: "ᴘʀɪʏᴀ", "🅼🅰🅽🅾🅹", "ᏒᎧᏂᏗᏁ", "~$hìvâm®~" and "R O H A N". Digits count as letters only where that gives a known name, so "v1shal" is Vishal.
 
 Trees keep the guesses of the day they were built. **Open the last tree** in the menu draws it again from the cache first; from the command line:
 

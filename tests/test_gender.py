@@ -133,9 +133,9 @@ def test_demo_graph_has_guesses(tmp_path):
 
 def test_the_world_table_knows_names_the_electoral_rolls_lack():
     # Bengali names were missing from the electoral-roll table.
-    for name in ("Sagnik Ghosh", "Dr. Arnab Sen", "Aritra Bose", "Snigdha Roy"):
+    for name in ("Sagnik Sen", "Dr. Arnab Sen", "Aritra Bose", "Snigdha Roy"):
         assert g(full_name=name).source == "name", name
-    assert g(full_name="Sagnik Ghosh").gender == MALE
+    assert g(full_name="Sagnik Sen").gender == MALE
     assert g(full_name="Snigdha Roy").gender == FEMALE
     # Where the rolls are noisy (Sumit: 27% female records), the world table pulls it right.
     assert g(full_name="Sumit").gender == MALE
@@ -153,7 +153,7 @@ def test_surnames_and_page_words_do_not_decide():
 @pytest.mark.parametrize(
     ("written", "plain"),
     [
-        ("প্রদীপ্ত রায়", "pradipta ray"),  # Bengali; a word ending in a cluster keeps its "a"
+        ("প্রদীপ্ত সেন", "pradipta sen"),  # Bengali; a word ending in a cluster keeps its "a"
         ("সৌমিলী দাস", "saumili das"),  # a two-part vowel sign stays whole
         ("রিয়া", "riya"),  # a letter with a nukta
         ("राहुल शर्मा", "rahul sharma"),  # Devanagari
@@ -165,13 +165,13 @@ def test_names_in_indian_scripts_are_read(written, plain):
 
 
 def test_names_in_indian_scripts_get_guesses():
-    assert g(full_name="প্রদীপ্ত রায়").gender == MALE
+    assert g(full_name="প্রদীপ্ত সেন").gender == MALE
     assert g(full_name="স্নেহা").gender == FEMALE
     assert g(full_name="राहुल शर्मा").gender == MALE
 
 
 def test_stretched_spellings_and_clear_roll_counts():
-    assert g(full_name="Niirmalya Maanddal").gender == MALE  # read as Nirmalya
+    assert g(full_name="Niirmalya Seen").gender == MALE  # read as Nirmalya
     assert g(full_name="Riyaaa").gender == FEMALE
     # Joy is mostly a woman's name elsewhere, but the rolls are clear it is a man's name in India.
     assert g(full_name="Joy Sahu").gender == MALE
@@ -179,32 +179,32 @@ def test_stretched_spellings_and_clear_roll_counts():
 
 def test_a_username_name_the_rolls_lack_is_read_whole():
     # The rolls know "arya" but not "aryan"; the world table knows "aryan".
-    assert g(username="_im.aryan7_", full_name="_aruu_").gender == MALE
+    assert g(username="_im.aryan_x_", full_name="_xyzz_").gender == MALE
 
 
 def test_page_names_never_get_a_gender():
-    assert g(full_name="doreamon world").gender is None
-    assert g(full_name="The Overrated Bangali").gender is None
+    assert g(full_name="cartoon world").gender is None
+    assert g(full_name="The Hungry Bangali").gender is None
 
 
 @pytest.mark.parametrize(
     ("written", "plain"),
     [
-        ("ᴘʀɪʏᴀɴꜱʜᴜ ᴍɪꜱʜʀᴀ", "priyanshu mishra"),  # small capitals
+        ("ᴘʀɪʏᴀɴꜱʜᴜ ꜱᴇɴ", "priyanshu sen"),  # small capitals
         ("🅼🅰🅽🅾🅹", "manoj"),  # boxed letters
         ("ⒶⓇⓃⒶⒷ", "arnab"),
         ("🇸 🇦 🇾 🇦 🇳", "sayan"),  # flag letters, spaced out
         ("Riya 🇮🇳", "riya"),  # a real flag is not "in"
-        ("ᏗᎷᎥᏖ ᏦᏬᎷᏗᏒ", "amit kumar"),  # Cherokee lookalikes
-        ("Sσυʋιƙ Mαɳɳα", "souvik manna"),  # Greek lookalikes and hooks
+        ("ᏗᎷᎥᏖ ᏕᏋᏁ", "amit sen"),  # Cherokee lookalikes
+        ("Sσυʋιƙ Sεɳ", "souvik sen"),  # Greek lookalikes and hooks
         ("A̶r̶i̶t̶r̶a̶", "aritra"),  # struck through
         ("~$hìvâm®~", "shivam"),
         ("r@hul", "rahul"),
         ("Priya★Sharma", "priya sharma"),  # a symbol parts words
         ("꧁☆Riya☆꧂", "riya"),
         ("Onsidian™", "onsidian"),
-        ("S O U R A D E E P   D A S", "souradeep das"),  # spelt out, wider gap between words
-        ("l.a.k.i  s.a.h.u", "laki sahu"),
+        ("S O U R A D E E P   S E N", "souradeep sen"),  # spelt out, wider gap between words
+        ("r.i.y.a  s.e.n.a", "riya sena"),
         ("A P J Kalam", "a p j kalam"),  # initials stay apart
         ("Иван", ""),  # a real Cyrillic word is not a font
     ],
@@ -225,14 +225,14 @@ def test_pronouns_in_the_display_name_count():
 
 def test_name_lists_fill_gaps_only():
     assert len(name_lists()) > 40_000
-    assert g(full_name="Ankan Banik").gender == MALE  # in no other table
-    assert g(full_name="Piyali Manna").gender == FEMALE
+    assert g(full_name="Ankan Sen").gender == MALE  # in no other table
+    assert g(full_name="Piyali Sen").gender == FEMALE
     # A label the name's ending speaks against is not used.
     assert name_lists()["tiyasa"] == "f"
     assert g(full_name="Tiyasa").gender is None
     # Nor is a known mistake in the lists.
     assert name_lists()["agnibha"] == "f"
-    assert g(full_name="Agnibha Biswas").gender != FEMALE
+    assert g(full_name="Agnibha Sen").gender != FEMALE
     assert g(full_name="Priya").gender == FEMALE
 
 
@@ -244,8 +244,8 @@ def test_an_even_world_share_without_roll_records_is_a_gap():
 
 
 def test_ordinary_words_are_not_guessed_by_their_ending():
-    assert g(full_name="Football Challenge").gender is None
-    assert g(full_name="Physics Planet").gender is None
+    assert g(full_name="Football Planet").gender is None
+    assert g(full_name="Physics Garden").gender is None
 
 
 def test_leading_fillers_are_skipped():
@@ -255,8 +255,8 @@ def test_leading_fillers_are_skipped():
 
 
 def test_digits_stand_for_letters_only_in_known_names():
-    assert g(username="mr_v1shal_01").gender == MALE
-    assert g(username="ur_.s1ya_").gender == FEMALE
+    assert g(username="x_v1shal_55").gender == MALE
+    assert g(username="x_.s1ya_55").gender == FEMALE
     assert g(full_name="V1shal").gender == MALE
     assert g(username="bjp4india").gender is None
     assert g(username="priya1sharma").gender == g(username="priya_sharma").gender == FEMALE

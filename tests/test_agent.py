@@ -96,7 +96,7 @@ def test_old_trees_get_todays_guesses_and_your_corrections(analyst, tmp_path):
     path = tmp_path / "graph.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     node = data["nodes"][1]
-    node.update(full_name="Sagnik Ghosh", gender=None, gender_p=0, gender_from="")
+    node.update(full_name="Sagnik Sen", gender=None, gender_p=0, gender_from="")
     path.write_text(json.dumps(data), encoding="utf-8")
     assert analyst.person(node["username"], None, 1)["gender"]["likely"] == "male"
 
