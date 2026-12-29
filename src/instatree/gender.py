@@ -36,7 +36,7 @@ _PRIOR_WEIGHT = 5  # how many names' worth of trust a shorter ending's estimate 
 # Words of page and brand names that are not first names, so their endings mean nothing.
 _NOT_NAMES = {
     "academy", "art", "arts", "boutique", "cafe", "club", "college", "daily", "event", "events",
-    "fan", "fans", "fashion", "film", "films", "food", "foodie", "gamer", "gamers", "games", "gaming",
+    "bangali", "bengali", "fan", "fans", "fashion", "film", "films", "food", "foodie", "gamer", "gamers", "games", "gaming",
     "india", "life", "zone",
     "media", "meme", "memes", "music", "news", "official", "page", "photo", "photography", "photos",
     "school", "shop", "store", "studio", "studios", "style", "team", "tech", "travel", "travels",
@@ -138,23 +138,110 @@ def _suffixes() -> dict[str, tuple[float, int]]:
     return {ending: (total, count) for ending, (total, count) in sums.items()}
 
 
+# Indian scripts share one layout (from ISCII): the same letter sits at the same offset
+# in each block, so one table reads Devanagari, Bengali, Gurmukhi, Gujarati, Odia, Tamil,
+# Telugu, Kannada and Malayalam. Offsets from the start of the block.
+_INDIC_BLOCKS = range(0x0900, 0x0D80)
+_INDIC_CONSONANTS = {
+    0x15: "k", 0x16: "kh", 0x17: "g", 0x18: "gh", 0x19: "n", 0x1A: "ch", 0x1B: "chh", 0x1C: "j",
+    0x1D: "jh", 0x1E: "n", 0x1F: "t", 0x20: "th", 0x21: "d", 0x22: "dh", 0x23: "n", 0x24: "t",
+    0x25: "th", 0x26: "d", 0x27: "dh", 0x28: "n", 0x29: "n", 0x2A: "p", 0x2B: "ph", 0x2C: "b",
+    0x2D: "bh", 0x2E: "m", 0x2F: "y", 0x30: "r", 0x31: "r", 0x32: "l", 0x33: "l", 0x34: "l",
+    0x35: "v", 0x36: "sh", 0x37: "sh", 0x38: "s", 0x39: "h", 0x4E: "t",
+}  # fmt: skip
+_INDIC_VOWELS = {  # independent vowel, and its sign after a consonant
+    0x05: "a", 0x06: "a", 0x07: "i", 0x08: "i", 0x09: "u", 0x0A: "u", 0x0B: "ri", 0x0E: "e", 0x0F: "e",
+    0x10: "ai", 0x12: "o", 0x13: "o", 0x14: "au",
+    0x3E: "a", 0x3F: "i", 0x40: "i", 0x41: "u", 0x42: "u", 0x43: "ri", 0x46: "e", 0x47: "e", 0x48: "ai",
+    0x4A: "o", 0x4B: "o", 0x4C: "au",
+}  # fmt: skip
+_INDIC_MARKS = {0x01: "", 0x02: "n", 0x03: "h", 0x3C: "", 0x4D: "", 0x57: ""}
+# A dot below (nukta) changes the letter before it: ড় -> r, य़ -> y, ज़ -> z, फ़ -> f.
+_NUKTA = {0x21: "r", 0x22: "rh", 0x2F: "y", 0x1C: "z", 0x2B: "f", 0x15: "q"}
+
+
+def _offset(ch: str) -> int | None:
+    code = ord(ch)
+    return code % 0x80 if code in _INDIC_BLOCKS else None
+
+
+def romanize(text: str) -> str:
+    """Names in Indian scripts in plain Latin letters: "প্রদীপ্ত রায়" -> "pradipta ray", "राहुल" -> "rahul".
+
+    Each consonant carries an "a" unless a vowel sign or a virama follows; a word's last
+    "a" is dropped ("rahul", not "rahula") unless the word ends in a cluster ("pradipta").
+    """
+    # NFC keeps two-part vowel signs (ৌ, ো) whole and splits letters with a nukta (ড়) in two.
+    text = unicodedata.normalize("NFC", text)
+    out: list[str] = []
+    i = 0
+    while i < len(text):
+        o = _offset(text[i])
+        if o is None or (o not in _INDIC_CONSONANTS and o not in _INDIC_VOWELS and o not in _INDIC_MARKS):
+            out.append(text[i] if o is None else " ")
+            i += 1
+            continue
+        if o in _INDIC_CONSONANTS:
+            nxt = _offset(text[i + 1]) if i + 1 < len(text) else None
+            if nxt == 0x3C:
+                out.append(_NUKTA.get(o, _INDIC_CONSONANTS[o]))
+                i += 1
+                nxt = _offset(text[i + 1]) if i + 1 < len(text) else None
+            else:
+                out.append(_INDIC_CONSONANTS[o])
+            if nxt == 0x4D or (nxt is not None and 0x3E <= nxt <= 0x4C):
+                pass  # a virama or vowel sign follows
+            else:
+                cluster = len(out) >= 2 and out[-2] == "\x00"  # the consonant ends a cluster
+                at_end = nxt is None or not (nxt in _INDIC_CONSONANTS or nxt in _INDIC_VOWELS)
+                out.append("a" if not at_end or cluster else "")
+            i += 1
+            continue
+        if o == 0x4D:
+            out.append("\x00")  # virama: joins the next consonant into a cluster
+        else:
+            out.append(_INDIC_VOWELS.get(o) or _INDIC_MARKS.get(o, ""))
+        i += 1
+    return "".join(out).replace("\x00", "")
+
+
 def letters(text: str) -> str:
-    """Plain lowercase a-z: styled letters (𝓡𝓲𝔂𝓪) become plain, accents drop, the rest is a space."""
-    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    """Plain lowercase a-z: styled letters (𝓡𝓲𝔂𝓪) become plain, Indian scripts are spelt in Latin,
+    accents drop, the rest is a space."""
+    plain = unicodedata.normalize("NFKD", romanize(text)).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z]+", " ", plain)
+
+
+_ROLLS_SURE = 0.1  # the rolls settle a name when at most this share is the other gender
+_ROLLS_ENOUGH = 200  # ... out of at least this many records
 
 
 def female_share(name: str) -> float | None:
     """The female share for a first name, or None if neither table has it.
 
-    The electoral rolls give counts (smoothed here), WGND a share; with both, their mean.
+    The electoral rolls give counts (smoothed here), WGND a share. Where the rolls are clear
+    about a name with enough records, they win: Joy and Anik are men's names in India
+    whatever they are elsewhere. Otherwise, with both, their mean. A stretched spelling
+    ("Niirmalya", "Riyaaa") is read as the plain one when only that is known.
     """
-    counts = name_table().get(name)
-    rolls = (counts[0] + 1) / (counts[0] + counts[1] + 2) if counts else None
-    world = world_table().share(name) if name.isascii() else None
-    if rolls is None or world is None:
-        return world if rolls is None else rolls
-    return (rolls + world) / 2
+    for spelling in _spellings(name):
+        counts = name_table().get(spelling)
+        world = world_table().share(spelling) if spelling.isascii() else None
+        if counts is None and world is None:
+            continue
+        if counts is None:
+            return world
+        rolls = (counts[0] + 1) / (counts[0] + counts[1] + 2)
+        sure = min(rolls, 1 - rolls) <= _ROLLS_SURE and sum(counts) >= _ROLLS_ENOUGH
+        return rolls if world is None or sure else (rolls + world) / 2
+    return None
+
+
+def _spellings(name: str) -> list[str]:
+    """The name, then with letters held for effect cut back: "riyaaa" -> "riya", "niirmalya" -> "nirmalya"."""
+    squeezed = re.sub(r"(.)\1{2,}", r"\1", name)
+    single = re.sub(r"(.)\1+", r"\1", name)
+    return list(dict.fromkeys((name, squeezed, single)))
 
 
 def pattern_share(name: str) -> float | None:
@@ -236,7 +323,12 @@ def _username_names(username: str) -> list[list[tuple[str, str]]]:
             if part.startswith(lead) and len(part) - len(lead) >= 4:
                 part = part[len(lead) :]
                 break
+        if part in _NOT_NAMES:  # "xx_gamer_99": "gamer" starts with "game", but is no name
+            continue
         splits = [(part[:end], part[end:]) for end in range(len(part), 3, -1) if part[:end] in name_table()]
+        # A whole part the rolls lack but the world table knows is that name: "aryan", not "arya"+"n".
+        if splits and splits[0][1] and world_table().share(part) is not None:
+            splits = [(part, "")]
         if splits:
             found.append(splits)
     return found
@@ -278,11 +370,16 @@ def guess(person: Person, fix: str | None = None) -> Guess:
     if pronoun := bio_pronouns(person.bio):
         return Guess(pronoun, 0.99, "bio")
     words = _name_words(person.full_name)
-    if result := _from_name(words):
-        return result
+    if any(w in _NOT_NAMES for w in words):  # "Doraemon World", "Riya Photography": a page
+        return UNKNOWN
+    by_name = _from_name(words)
+    if by_name and by_name.gender:
+        return by_name
     words = [w for w in words if w not in _TITLES]
     if result := _from_username(person.username, words):
         return result
+    if by_name:  # a known name too even to say, and a username that says nothing either
+        return by_name
     if words:
         return _decide(pattern_share(words[0]), "pattern") or UNKNOWN
     return UNKNOWN

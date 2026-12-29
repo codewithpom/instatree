@@ -43,7 +43,8 @@ SourceOption = Annotated[SourceKind, typer.Option("--source", help="How to read 
 
 SessionUser = Annotated[str | None, typer.Option("--session-user", help="Account whose saved login to use.")]
 MaxRequests = Annotated[
-    int | None, typer.Option("--max-requests", help="Stop after this many requests (default: set by --speed).")
+    int | None,
+    typer.Option("--max-requests", help="Stop after this many requests (default: set by --speed)."),
 ]
 
 
@@ -72,7 +73,9 @@ def _main(ctx: typer.Context) -> None:
         menu.run()
 
 
-def open_source(session_user: str | None, max_requests: int | None, kind: str = "web", speed: str = "careful"):
+def open_source(
+    session_user: str | None, max_requests: int | None, kind: str = "web", speed: str = "careful"
+):
     """The real Instagram source, paced and capped as `speed` says; `max_requests` overrides its cap."""
     from instatree.session import Pacer, load_cookies, open_loader
 
@@ -138,9 +141,7 @@ def add_pinned(net: Network, store: Store, ids: set[str] = frozenset()) -> None:
             net.follows.setdefault(person.id, set()).add(id)
 
 
-def offline_network(
-    store: Store, username: str, mode: str, running: set[str] = frozenset()
-) -> Network:
+def offline_network(store: Store, username: str, mode: str, running: set[str] = frozenset()) -> Network:
     """The network as far as the cache knows it, lists still in progress included."""
     wanted = store.in_progress() | running
     # Budget 0: only cached lists are read, so nothing is ever fetched here.
@@ -182,7 +183,9 @@ def _crawl_with_bar(source: CachedSource, username: str, scan: Scan, status: "Cr
     source.on_event = status.event
     try:
         with Live(status, refresh_per_second=4, transient=True):
-            return crawl(source, username, scan.left, mode=scan.mode, progress=status.expanded, include=include)
+            return crawl(
+                source, username, scan.left, mode=scan.mode, progress=status.expanded, include=include
+            )
     finally:
         source.on_event = None
 
@@ -285,14 +288,59 @@ def crawl_command(
         _save(out, save)
 
 
+def redraw(out: Path, db: Path, username: str | None = None) -> bool:
+    """Draw the tree in `out` again from the cache, with today's scoring and gender guesses.
+
+    Without `username`, the account and mode of the tree already in `out`. No requests are
+    made. False when there is nothing to draw from.
+    """
+    mode = "auto"
+    if username is None:
+        try:
+            data = json.loads((out / "graph.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        seed = next((n for n in data["nodes"] if n["id"] == data["seed"]), None)
+        if seed is None:
+            return False
+        username, mode = seed["username"], data.get("mode", "auto")
+    if not db.is_file():
+        return False
+    store = Store(db)
+    try:
+        try:
+            net = offline_network(store, username.lstrip("@").lower(), mode)
+        except (Blocked, PrivateAccount):
+            return False
+        add_pinned(net, store)
+        pinned, fixes = store.pinned(), store.gender_fixes()
+    finally:
+        store.close()
+    _publish(net, out, pinned, fixes)
+    return True
+
+
+@app.command("redraw")
+def redraw_command(
+    username: Annotated[
+        str | None, typer.Argument(help="Account to draw (default: the last tree's).")
+    ] = None,
+    db: Annotated[Path, typer.Option("--db", help="Cache file.")] = Path("instatree.db"),
+    out: Annotated[Path, typer.Option("--out", help="Output folder.")] = Path("out"),
+) -> None:
+    """Draw a tree again from the cache, with the newest name tables. Reads nothing from Instagram."""
+    if not redraw(out, db, username):
+        raise _fail("Nothing to redraw: build a tree first (instatree crawl USERNAME).")
+
+
 def _save(out: Path, name: str, root: Path = SAVES) -> None:
     saved = save_tree(out, name, root)
-    typer.echo(f"Saved as \"{saved.name}\" in {saved.path}")
+    typer.echo(f'Saved as "{saved.name}" in {saved.path}')
 
 
 @app.command("save")
 def save_command(
-    name: Annotated[str, typer.Argument(help="A name for the tree, such as \"college friends\".")],
+    name: Annotated[str, typer.Argument(help='A name for the tree, such as "college friends".')],
     out: Annotated[Path, typer.Option("--out", help="Folder of the tree to save.")] = Path("out"),
     saves: Annotated[Path, typer.Option("--saves", help="Folder of saved trees.")] = SAVES,
 ) -> None:
@@ -410,6 +458,26 @@ def serve_command(
         server.server_close()
 
 
+@app.command("mcp")
+def mcp_command(
+    db: Annotated[Path, typer.Option("--db", help="Cache file.")] = Path("instatree.db"),
+    out: Annotated[Path, typer.Option("--out", help="Folder of the last tree built.")] = Path("out"),
+    saves: Annotated[Path, typer.Option("--saves", help="Folder of saved trees.")] = SAVES,
+    session_user: SessionUser = None,
+    speed: SpeedOption = SpeedKind.CAREFUL,
+    offline: Annotated[
+        bool, typer.Option("--offline", help="Never read Instagram; answer from local files only.")
+    ] = False,
+) -> None:
+    """Serve the trees to an AI agent over MCP (stdio), e.g. Claude Code or Claude Desktop."""
+    from instatree.mcp_server import serve
+
+    def source(max_requests: int):
+        return open_source(session_user, max_requests, "web", speed.value)
+
+    serve(db, out, saves, None if offline else source)
+
+
 @app.command("export-me")
 def export_me_command(
     seed: Annotated[str, typer.Argument(help="Account the tree starts from.")],
@@ -453,7 +521,9 @@ def login(
             from instatree.browser_login import login_from_browser, title
 
             def waiting() -> None:
-                typer.echo(f"Log in to Instagram in the {title(browser.value)} window that opened (5 minutes).")
+                typer.echo(
+                    f"Log in to Instagram in the {title(browser.value)} window that opened (5 minutes)."
+                )
 
             path = login_from_browser(username, browser.value, on_wait=waiting)
         elif firefox:

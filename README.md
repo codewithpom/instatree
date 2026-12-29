@@ -141,13 +141,65 @@ Anything else is unknown, including pages and brands. Two name tables are used, 
 - the Indian electoral rolls (naampy, CC0): women and men per first name, about 40,000 names from 475 million records
 - WIPO's World Gender-Name Dictionary 2.0 (CC BY 3.0 IGO): 2.1 million names from 195 countries, which fills in names the rolls lack (many Bengali names, for example) and corrects names the rolls record noisily
 
-On a separate list of 7,000 Indian names, the two tables together guess 88% of names (up from 68% with the rolls alone), and 88% of those guesses match the list. Some of the misses are the list's own mistakes. Display names written in other scripts (Bengali, Devanagari) are not read yet.
+On a separate list of 7,000 Indian names, the two tables together guess 88% of names (up from 68% with the rolls alone), and 88% of those guesses match the list. Some of the misses are the list's own mistakes.
+
+Names written in Indian scripts (Bengali, Devanagari, Gurmukhi, Gujarati, Odia and the southern scripts) are spelt in Latin letters first, so "প্রদীপ্ত" is read as Pradipta. Stretched spellings ("Niirmalya", "Riyaaa") are read as the plain name. Where the electoral rolls are clear about a name, they win over the world table: Joy and Anik are men's names in India. Names in Arabic or Urdu script are not read yet.
+
+Trees keep the guesses of the day they were built. **Open the last tree** in the menu draws it again from the cache first; from the command line:
+
+```
+uv run instatree redraw            # the last tree, from the cache, no requests
+```
 
 Correct a wrong guess with the buttons in live mode, or:
 
 ```
 uv run instatree gender someone_username male      # female, male, unknown, or clear
 ```
+
+## Ask an AI agent about a tree (MCP)
+
+`instatree mcp` serves your trees to an AI agent such as Claude Code or Claude Desktop, over the Model Context Protocol. It runs on your computer. The agent can then answer questions like "who are the closest friends of @someone?", "how are these two connected?", "which friend group is mostly women?" or "who follows this account?".
+
+Claude Code (run in this folder):
+
+```
+claude mcp add instatree -- uv run --directory /path/to/instatree instatree mcp
+```
+
+Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "instatree": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/instatree", "instatree", "mcp"]
+    }
+  }
+}
+```
+
+Tools:
+
+| Tool | What it answers |
+| --- | --- |
+| `list_trees` | the last tree, saved trees, accounts in the cache |
+| `tree_overview` | size, link kinds, friend groups, connector, gender mix, best connected |
+| `find_people` | search by part of a username or name |
+| `person` | one person's profile, likely gender, group and strongest links |
+| `friends` | someone's links, strongest first, filtered by strength or likely gender |
+| `mutual_friends` | who two people both know, and their own link |
+| `connection_path` | how two people are connected, through the strongest links |
+| `group_members` | who is in a friend group |
+| `gender_mix` | likely women, men and unknown, in a tree, a group or someone's links |
+| `top_people` | most connected, most strongly connected, most followed |
+| `fetch_profile` | a profile, from the cache or Instagram (one request) |
+| `fetch_following` / `fetch_followers` | someone's lists, from the cache or Instagram |
+
+Every tool takes a tree: a saved tree's name, a cached account (drawn from the cache on the spot), or nothing for the last tree built. Usernames work with or without `@`, in any case; a name that is not exact gets suggestions.
+
+The analysis tools read only files on your computer. The fetch tools use your saved login, are paced like a careful crawl, and stop after `max_requests` requests (20 unless the agent asks for more, at most 100); a long list is saved as it is read, and the next call continues it. Start the server with `--offline` to never read Instagram, and `--session-user` to pick a login. What the agent reads goes to the agent's model provider, like anything else you show it.
 
 ## Safety
 

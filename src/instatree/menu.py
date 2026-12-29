@@ -106,6 +106,8 @@ def _saved_login(ask: Prompter) -> str | None:
 def _open_tree() -> None:
     page = OUT / "index.html"
     if page.is_file():
+        # Drawn again from the cache first, so it shows the newest guesses; no requests are made.
+        cli.redraw(OUT, DB)
         webbrowser.open(page.resolve().as_uri())
     else:
         _error("No tree yet. Build one or try the demo first.")
@@ -124,7 +126,7 @@ def _offer_save(ask: Prompter, account: str) -> None:
     name = ask.text("Save this tree as (leave empty to skip)", default_name(account)).strip()
     if name:
         saved = save_tree(OUT, name, SAVES_DIR)
-        _success(f"Saved as \"{saved.name}\". Open it any time from \"{SAVED}\".")
+        _success(f'Saved as "{saved.name}". Open it any time from "{SAVED}".')
 
 
 def _open_saved(ask: Prompter) -> None:

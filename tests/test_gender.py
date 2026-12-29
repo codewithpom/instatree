@@ -6,7 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from instatree.cli import app, graph_data
-from instatree.gender import FEMALE, MALE, guess, name_table, pattern_share
+from instatree.gender import FEMALE, MALE, guess, letters, name_table, pattern_share
 from instatree.models import Network, Person
 from instatree.store import Store
 
@@ -148,3 +148,40 @@ def test_surnames_and_page_words_do_not_decide():
     assert g(full_name="Qwrtz Bai").gender == FEMALE
     assert g(full_name="Gamer Zone").gender is None
     assert g(username="fake_priya1").gender == FEMALE  # "fake" is in the world table, not a name
+
+
+@pytest.mark.parametrize(
+    ("written", "plain"),
+    [
+        ("প্রদীপ্ত রায়", "pradipta ray"),  # Bengali; a word ending in a cluster keeps its "a"
+        ("সৌমিলী দাস", "saumili das"),  # a two-part vowel sign stays whole
+        ("রিয়া", "riya"),  # a letter with a nukta
+        ("राहुल शर्मा", "rahul sharma"),  # Devanagari
+        ("ਹਰਪ੍ਰੀਤ ਕੌਰ", "haraprit kaur"),  # Gurmukhi
+    ],
+)
+def test_names_in_indian_scripts_are_read(written, plain):
+    assert letters(written).strip() == plain
+
+
+def test_names_in_indian_scripts_get_guesses():
+    assert g(full_name="প্রদীপ্ত রায়").gender == MALE
+    assert g(full_name="স্নেহা").gender == FEMALE
+    assert g(full_name="राहुल शर्मा").gender == MALE
+
+
+def test_stretched_spellings_and_clear_roll_counts():
+    assert g(full_name="Niirmalya Maanddal").gender == MALE  # read as Nirmalya
+    assert g(full_name="Riyaaa").gender == FEMALE
+    # Joy is mostly a woman's name elsewhere, but the rolls are clear it is a man's name in India.
+    assert g(full_name="Joy Sahu").gender == MALE
+
+
+def test_a_username_name_the_rolls_lack_is_read_whole():
+    # The rolls know "arya" but not "aryan"; the world table knows "aryan".
+    assert g(username="_im.aryan7_", full_name="_aruu_").gender == MALE
+
+
+def test_page_names_never_get_a_gender():
+    assert g(full_name="doreamon world").gender is None
+    assert g(full_name="The Overrated Bangali").gender is None

@@ -130,7 +130,7 @@ function load(graph) {
 load(JSON.parse($('data').textContent));
 
 const state = { view: 'tree', selected: null, hover: null, hide: false, scores: false, colorBy: 'group', gender: '' };
-let d3 = null, sim = null, zoom = null, col = null, frame = 0;
+let d3 = null, layout = null, zoom = null, col = null, frame = 0;
 let t = { x: 0, y: 0, k: 1 }, size = { w: 0, h: 0 }, dpr = 1;
 let treeEdges = [], shown = nodes, webLinks = [], webAdj = new Map();
 
@@ -236,18 +236,142 @@ function rebuildWeb(gentle) {
   const key = shown.map((n) => n.id).join() + '/' + webLinks.map((l) => `${l.source.id}>${l.target.id}`).join();
   if (gentle && key === webKey) return;
   webKey = key;
-  sim.force('link').links([]); // old links must not be re-read against the new adjacency
-  sim.nodes(shown);
-  sim.force('link').links(webLinks);
-  if (gentle) {
-    sim.alpha(Math.max(sim.alpha(), 0.3));
-    if (reduceMotion) { sim.stop(); sim.tick(60); } else sim.restart();
-    return;
+  layout.start(shown, webLinks, gentle);
+}
+
+/** The force layout of the web view. Big graphs run it in a worker, so the page stays
+ * responsive while it settles; small ones (and pages that cannot start a worker) run it here. */
+const LAYOUT_SOURCE = `
+let sim = null, nodes = [], last = 0, running = false, generation = 0;
+function forces(links, sizeOf) {
+  const degree = new Map();
+  for (const l of links) for (const end of [l.source, l.target]) degree.set(end, (degree.get(end) || 0) + 1);
+  const deg = (end) => degree.get(typeof end === 'object' ? end.index : end) || 1;
+  return d3.forceSimulation(nodes)
+    .force('link', d3.forceLink(links).distance((l) => 110 - 0.8 * l.score).strength((l) => (0.1 + l.score / 200) / Math.sqrt(Math.min(deg(l.source), deg(l.target)))))
+    .force('charge', d3.forceManyBody().strength(-120).distanceMax(400).theta(sizeOf > 2000 ? 1.2 : 0.9))
+    .force('x', d3.forceX().strength(0.05))
+    .force('y', d3.forceY().strength(0.05))
+    .force('collide', d3.forceCollide((n) => n.r + 2))
+    .alphaDecay(0.04)
+    .stop();
+}
+function post(force) {
+  const now = Date.now();
+  if (!force && now - last < 30) return;
+  last = now;
+  const xy = new Float64Array(nodes.length * 2);
+  nodes.forEach((n, i) => { xy[2 * i] = n.x; xy[2 * i + 1] = n.y; });
+  postMessage({ xy, generation }, [xy.buffer]);
+}
+function loop() {
+  if (!sim || sim.alpha() < sim.alphaMin()) { running = false; if (sim) post(true); return; }
+  const until = Date.now() + 25;
+  do sim.tick(); while (Date.now() < until && sim.alpha() >= sim.alphaMin());
+  post(false);
+  setTimeout(loop, 0);
+}
+function go() { if (!running) { running = true; setTimeout(loop, 0); } }
+onmessage = ({ data: m }) => {
+  if (m.type === 'start') {
+    nodes = m.nodes;
+    generation = m.generation;
+    sim?.stop();
+    sim = forces(m.links, nodes.length);
+    sim.alpha(m.alpha);
+    if (m.ticks) sim.tick(m.ticks);
+    post(true);
+    if (m.animate) go();
+  } else if (!sim) {
+  } else if (m.type === 'drag') {
+    Object.assign(nodes[m.i], { fx: m.x, fy: m.y });
+    sim.alphaTarget(0.2);
+    go();
+  } else if (m.type === 'release') {
+    Object.assign(nodes[m.i], { fx: null, fy: null });
+    sim.alphaTarget(0);
+  } else if (m.type === 'stop') {
+    sim.stop();
+    sim = null;
   }
-  sim.alpha(1).stop();
-  const ticks = shown.length > 1000 ? 80 : 150;
-  sim.tick(reduceMotion ? ticks * 2 : ticks);
-  if (!reduceMotion) sim.restart();
+};`;
+
+function workerLayout() {
+  let worker = null, list = [], generation = 0, last = null;
+  try {
+    const code = `importScripts(${JSON.stringify(D3_URL)});\n${LAYOUT_SOURCE}`;
+    worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+  } catch (error) { return null; }
+  // Where a worker cannot load d3 (some pages opened from disk), the layout runs here instead.
+  worker.onerror = () => {
+    worker.terminate();
+    layout = localLayout();
+    if (last && state.view === 'web') layout.start(...last);
+  };
+  worker.onmessage = ({ data }) => {
+    if (data.generation !== generation) return; // from a layout since replaced
+    const { xy } = data;
+    if (xy.length !== list.length * 2) return;
+    list.forEach((n, i) => {
+      if (n.fx != null) return; // being dragged here
+      n.x = xy[2 * i]; n.y = xy[2 * i + 1];
+    });
+    redraw();
+  };
+  return {
+    start(nodes, links, gentle) {
+      generation++;
+      list = nodes;
+      last = [nodes, links, gentle];
+      const index = new Map(nodes.map((n, i) => [n, i]));
+      const big = nodes.length > 1000;
+      worker.postMessage({
+        type: 'start',
+        generation,
+        alpha: gentle ? 0.3 : 1,
+        // Small graphs settle before they are shown; big ones unfold where they can be seen.
+        ticks: reduceMotion ? 300 : gentle || big ? 0 : 150,
+        animate: !reduceMotion,
+        nodes: nodes.map((n) => ({ x: n.x ?? NaN, y: n.y ?? NaN, r: n.r })),
+        links: links.map((l) => ({ source: index.get(l.source), target: index.get(l.target), score: l.score })),
+      });
+    },
+    drag(n, x, y) { n.fx = x; n.fy = y; n.x = x; n.y = y; redraw(); worker.postMessage({ type: 'drag', i: list.indexOf(n), x, y }); },
+    release(n) { n.fx = n.fy = null; worker.postMessage({ type: 'release', i: list.indexOf(n) }); },
+    stop() { generation++; list = []; last = null; worker.postMessage({ type: 'stop' }); },
+  };
+}
+
+function localLayout() {
+  const degree = (n) => webAdj.get(n).size;
+  const sim = d3.forceSimulation()
+    .force('link', d3.forceLink().distance((l) => 110 - 0.8 * l.score).strength((l) => (0.1 + l.score / 200) / Math.sqrt(Math.min(degree(l.source), degree(l.target)))))
+    .force('charge', d3.forceManyBody().strength(-120).distanceMax(400))
+    .force('x', d3.forceX().strength(0.05))
+    .force('y', d3.forceY().strength(0.05))
+    .force('collide', d3.forceCollide((n) => n.r + 2))
+    .alphaDecay(0.04)
+    .on('tick', redraw)
+    .stop();
+  return {
+    start(nodes, links, gentle) {
+      sim.force('link').links([]); // old links must not be re-read against the new adjacency
+      sim.nodes(nodes);
+      sim.force('link').links(links);
+      if (gentle) {
+        sim.alpha(Math.max(sim.alpha(), 0.3));
+        if (reduceMotion) { sim.stop(); sim.tick(60); } else sim.restart();
+        return;
+      }
+      sim.alpha(1).stop();
+      const ticks = nodes.length > 1000 ? 80 : 150;
+      sim.tick(reduceMotion ? ticks * 2 : ticks);
+      if (!reduceMotion) sim.restart();
+    },
+    drag(n, x, y) { n.fx = x; n.fy = y; if (reduceMotion) { n.x = x; n.y = y; redraw(); } else sim.alphaTarget(0.2).restart(); },
+    release(n) { n.fx = n.fy = null; sim.alphaTarget(0); },
+    stop() { sim.stop(); },
+  };
 }
 
 function setView(view) {
@@ -258,7 +382,7 @@ function setView(view) {
   $('minWrap').hidden = view === 'tree';
   if (!d3) return;
   if (view === 'web') rebuildWeb();
-  else { sim.stop(); shown = nodes; }
+  else { layout.stop(); shown = nodes; }
   updateStatus();
   resize();
   fit();
@@ -310,7 +434,7 @@ function photo(n) {
   if (!p) photos.set(n.id, (p = { src: photoSrc(n), status: 'waiting' }));
   if (p.status === 'failed' && data.live && p.url !== n.pic_url) p.status = 'waiting';
   p.url = n.pic_url;
-  if (p.status === 'waiting' && !queue.includes(p)) queue.push(p);
+  if (p.status === 'waiting' && p.queued !== queue) { p.queued = queue; queue.push(p); }
   return p.status === 'ready' ? p.img : null;
 }
 
@@ -335,13 +459,24 @@ function readColors() {
 
 const redraw = () => { frame ||= requestAnimationFrame(draw); };
 
-function stroke(a, b, alpha, width, color) {
+/** The part of the world on screen, with `pad` around it, as [x0, y0, x1, y1]. */
+function viewBox(pad = 0) {
+  return [-t.x / t.k - pad, -t.y / t.k - pad, (size.w - t.x) / t.k + pad, (size.h - t.y) / t.k + pad];
+}
+
+/** Many lines in one stroke, leaving out those wholly off screen. `pairs` holds [a, b] people. */
+function lines(pairs, box, alpha, width, color) {
+  if (!pairs.length) return;
   ctx.globalAlpha = alpha;
   ctx.lineWidth = width / t.k;
   ctx.strokeStyle = color;
   ctx.beginPath();
-  ctx.moveTo(px(a), py(a));
-  ctx.lineTo(px(b), py(b));
+  for (const [a, b] of pairs) {
+    const ax = px(a), ay = py(a), bx = px(b), by = py(b);
+    if ((ax < box[0] && bx < box[0]) || (ax > box[2] && bx > box[2]) || (ay < box[1] && by < box[1]) || (ay > box[3] && by > box[3])) continue;
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+  }
   ctx.stroke();
 }
 
@@ -353,9 +488,25 @@ function ring(n, radius, width, color) {
   ctx.stroke();
 }
 
+/** Circles of one colour in one fill; under about a pixel across, squares, which are quicker. */
+function dots(list, alpha, color, mode) {
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  for (const n of list) {
+    const x = px(n), y = py(n), r = n.r;
+    if (r * t.k < 1) { ctx.rect(x - r, y - r, 2 * r, 2 * r); continue; }
+    ctx.moveTo(x + r, y);
+    ctx.arc(x, y, r, 0, 2 * Math.PI);
+  }
+  if (mode === 'fill') { ctx.fillStyle = color; ctx.fill(); } else { ctx.lineWidth = 2; ctx.strokeStyle = color; ctx.stroke(); }
+}
+
+const SCORE_BANDS = 5;
+
 function draw() {
   cancelAnimationFrame(frame);
   frame = 0;
+  quadtree = null; // positions may have moved
   if (!d3) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, size.w, size.h);
@@ -364,30 +515,53 @@ function draw() {
   const tree = state.view === 'tree';
   const focus = state.hover || state.selected;
   const near = new Set(!focus ? [] : tree ? focus.links.map((f) => f.other) : webAdj.get(focus));
+  const box = viewBox(20);
   if (tree) {
-    for (const [a, b] of treeEdges) {
-      const on = a === focus || b === focus;
-      stroke(a, b, on ? 0.9 : 0.3, on ? 1.8 : 1, on ? col.accent : col.muted);
-    }
-    if (state.selected) for (const f of state.selected.links) stroke(state.selected, f.other, 0.22, 1, col.accent);
+    const plain = [], lit = [];
+    for (const edge of treeEdges) (edge[0] === focus || edge[1] === focus ? lit : plain).push(edge);
+    lines(plain, box, 0.3, 1, col.muted);
+    lines(lit, box, 0.9, 1.8, col.accent);
+    if (state.selected) lines(state.selected.links.map((f) => [state.selected, f.other]), box, 0.22, 1, col.accent);
   } else {
+    // Links are drawn in a few bands of strength, each in one stroke.
+    const bands = Array.from({ length: SCORE_BANDS }, () => []), dim = [];
     for (const l of webLinks) {
-      const on = !focus || l.source === focus || l.target === focus;
-      stroke(l.source, l.target, on ? 0.12 + 0.5 * (l.score / 100) : 0.03, 0.5 + 2 * (l.score / 100), col.muted);
+      const pair = [l.source, l.target];
+      if (focus && l.source !== focus && l.target !== focus) dim.push(pair);
+      else bands[Math.min(SCORE_BANDS - 1, Math.floor((l.score / 100) * SCORE_BANDS))].push(pair);
     }
+    lines(dim, box, 0.03, 1, col.muted);
+    bands.forEach((pairs, i) => {
+      const s = (i + 0.5) / SCORE_BANDS;
+      lines(pairs, box, 0.12 + 0.5 * s, 0.5 + 2 * s, col.muted);
+    });
   }
   // The tree is never dimmed, so its structure stays readable around a selection.
   const lit = (n) => (tree || !focus || n === focus || near.has(n)) && (matchesFilter(n) || n === focus);
   queue = []; // only what is on screen now is worth loading
+  // People are grouped by how they are drawn: [faded, full] x colour, for one fill per group.
+  const fills = [new Map(), new Map()], rings = [new Map(), new Map()], special = [];
+  const add = (map, key, n) => { const list = map.get(key); if (list) list.push(n); else map.set(key, [n]); };
+  const everyoneLit = tree && !state.gender, photos = 8 / t.k;
   for (const n of shown) {
+    const x = px(n), y = py(n), r = n.r;
+    if (x + r < box[0] || x - r > box[2] || y + r < box[1] || y - r > box[3]) continue;
     const color = state.colorBy === 'gender' ? genderColor(n) : n.group == null ? col.muted : col.group[Math.abs(n.group) % col.group.length];
-    ctx.globalAlpha = lit(n) ? 1 : 0.15;
+    const on = everyoneLit || lit(n) ? 1 : 0;
+    const img = r >= photos ? photo(n) : null;
+    if (img || n === state.selected || n.id === data.roles.connector) { special.push([n, color, on ? 1 : 0.15, img]); continue; }
+    if (n.private) { add(fills[on], col.bg, n); add(rings[on], color, n); } else add(fills[on], color, n);
+  }
+  for (const on of [0, 1]) {
+    for (const [color, list] of fills[on]) dots(list, on ? 1 : 0.15, color, 'fill');
+    for (const [color, list] of rings[on]) dots(list, on ? 1 : 0.15, color, 'ring');
+  }
+  for (const [n, color, alpha, img] of special) {
+    ctx.globalAlpha = alpha;
     ctx.beginPath();
     ctx.arc(px(n), py(n), n.r, 0, 2 * Math.PI);
     ctx.fillStyle = n.private ? col.bg : color;
     ctx.fill();
-    const x = px(n) * t.k + t.x, y = py(n) * t.k + t.y, r = n.r * t.k;
-    const img = r >= 8 && x > -r && x < size.w + r && y > -r && y < size.h + r ? photo(n) : null;
     if (img) {
       ctx.save();
       ctx.clip();
@@ -401,6 +575,8 @@ function draw() {
   loadPhotos();
   drawLabels(focus, near, lit);
 }
+
+const widths = new Map(); // label text -> width at the label font
 
 /** Labels in screen space, most important first, skipping any that would overlap. */
 function drawLabels(focus, near, lit) {
@@ -422,7 +598,9 @@ function drawLabels(focus, near, lit) {
     done.add(n);
     const x = px(n) * t.k + t.x, y = (py(n) + n.r) * t.k + t.y + 3;
     if (x < 0 || x > size.w || y < 0 || y > size.h) continue;
-    const text = name(n), w = ctx.measureText(text).width;
+    const text = name(n);
+    let w = widths.get(text);
+    if (w === undefined) widths.set(text, (w = ctx.measureText(text).width));
     const box = [x - w / 2 - 2, y, x + w / 2 + 2, y + 14];
     const forced = n === state.hover || n === state.selected;
     if (!forced && placed.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1])) continue;
@@ -756,12 +934,24 @@ $('scores').onchange = (e) => { state.scores = e.target.checked; renderPanel(); 
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.selected) select(null); });
 
 // ---- start
+let quadtree = null; // of `shown` at their drawn positions; dropped whenever they are redrawn
+
+/** The person under a point on screen, if any. */
 function hit(x, y) {
+  if (!d3 || !shown.length) return null;
+  quadtree ||= d3.quadtree(shown, px, py);
+  const wx = (x - t.x) / t.k, wy = (y - t.y) / t.k;
+  const reach = Math.max(10, 16 * t.k + 4) / t.k; // the biggest dot, plus slack
   let best = null, bestDist = Infinity;
-  for (const n of shown) {
-    const d = Math.hypot(px(n) * t.k + t.x - x, py(n) * t.k + t.y - y);
-    if (d < Math.max(10, n.r * t.k + 4) && d < bestDist) { best = n; bestDist = d; }
-  }
+  quadtree.visit((node, x0, y0, x1, y1) => {
+    if (!node.length) {
+      for (let leaf = node; leaf; leaf = leaf.next) {
+        const n = leaf.data, d = Math.hypot(px(n) * t.k + t.x - x, py(n) * t.k + t.y - y);
+        if (d < Math.max(10, n.r * t.k + 4) && d < bestDist) { best = n; bestDist = d; }
+      }
+    }
+    return x0 > wx + reach || x1 < wx - reach || y0 > wy + reach || y1 < wy - reach;
+  });
   return best;
 }
 
@@ -770,16 +960,7 @@ function start() {
   $('note').hidden = nodes.length > 0;
   readColors();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readColors(); draw(); });
-  const degree = (n) => webAdj.get(n).size;
-  sim = d3.forceSimulation()
-    .force('link', d3.forceLink().distance((l) => 110 - 0.8 * l.score).strength((l) => (0.1 + l.score / 200) / Math.sqrt(Math.min(degree(l.source), degree(l.target)))))
-    .force('charge', d3.forceManyBody().strength(-120).distanceMax(400))
-    .force('x', d3.forceX().strength(0.05))
-    .force('y', d3.forceY().strength(0.05))
-    .force('collide', d3.forceCollide((n) => n.r + 2))
-    .alphaDecay(0.04)
-    .on('tick', redraw)
-    .stop();
+  layout = workerLayout() || localLayout();
 
   // Drag is bound first so that pressing on a person moves them instead of panning.
   const drag = d3.drag()
@@ -788,10 +969,9 @@ function start() {
     .on('drag', (e) => {
       const { n } = e.subject, x = (e.x - t.x) / t.k, y = (e.y - t.y) / t.k;
       if (state.view === 'tree') { n.tx = x; n.ty = y; redraw(); return; }
-      n.fx = x; n.fy = y;
-      if (reduceMotion) { n.x = x; n.y = y; redraw(); } else sim.alphaTarget(0.2).restart();
+      layout.drag(n, x, y);
     })
-    .on('end', (e) => { e.subject.n.fx = e.subject.n.fy = null; sim.alphaTarget(0); });
+    .on('end', (e) => { if (state.view === 'web') layout.release(e.subject.n); });
   zoom = d3.zoom().clickDistance(4).scaleExtent([0.02, 8]).on('zoom', (e) => { t = e.transform; redraw(); });
   d3.select(canvas).call(drag).call(zoom);
 
