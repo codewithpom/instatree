@@ -134,9 +134,14 @@ Each guess is a probability, not a fact, and comes from the first of these that 
 2. pronouns in the bio (`she/her`, `he/him`)
 3. a first name in the display name, or a title or second word such as Smt, Kaur or Kumar
 4. a name at the start of the username (`riya.sharma_07`)
-5. the ending of the display name's first word, for names the table lacks
+5. the ending of the display name's first word, for names the tables lack
 
-Anything else is unknown, including pages and brands. The name table counts women and men per first name in the Indian electoral rolls (about 40,000 names, 475 million records), so it suits Indian names best. On a separate list of Indian names, about 88% of guesses were right, and some of the misses were that list's own mistakes.
+Anything else is unknown, including pages and brands. Two name tables are used, and where both know a name their shares are averaged:
+
+- the Indian electoral rolls (naampy, CC0): women and men per first name, about 40,000 names from 475 million records
+- WIPO's World Gender-Name Dictionary 2.0 (CC BY 3.0 IGO): 2.1 million names from 195 countries, which fills in names the rolls lack (many Bengali names, for example) and corrects names the rolls record noisily
+
+On a separate list of 7,000 Indian names, the two tables together guess 88% of names (up from 68% with the rolls alone), and 88% of those guesses match the list. Some of the misses are the list's own mistakes. Display names written in other scripts (Bengali, Devanagari) are not read yet.
 
 Correct a wrong guess with the buttons in live mode, or:
 

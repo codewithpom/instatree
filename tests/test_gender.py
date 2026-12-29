@@ -65,8 +65,8 @@ def test_bio_pronouns_beat_the_name():
 
 
 def test_names_missing_from_the_table_use_their_ending():
-    assert g(full_name="Aarav Mehta").gender == MALE
-    assert g(full_name="Aarav Mehta").source == "pattern"
+    assert g(full_name="Raghvansh Mehta").gender == MALE  # in neither table
+    assert g(full_name="Raghvansh Mehta").source == "pattern"
     assert pattern_share("bkdq") is None  # no vowel: not a name
     assert g(full_name="Travel Diaries").gender is None  # a page, not a person
     assert g(username="bkdq_dugout", full_name="BKDQ Dugout").gender is None
@@ -129,3 +129,22 @@ def test_demo_graph_has_guesses(tmp_path):
     nodes = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))["nodes"]
     genders = {n["gender"] for n in nodes}
     assert {FEMALE, MALE, None} <= genders
+
+
+def test_the_world_table_knows_names_the_electoral_rolls_lack():
+    # Bengali names were missing from the electoral-roll table.
+    for name in ("Sagnik Ghosh", "Dr. Arnab Sen", "Aritra Bose", "Snigdha Roy"):
+        assert g(full_name=name).source == "name", name
+    assert g(full_name="Sagnik Ghosh").gender == MALE
+    assert g(full_name="Snigdha Roy").gender == FEMALE
+    # Where the rolls are noisy (Sumit: 27% female records), the world table pulls it right.
+    assert g(full_name="Sumit").gender == MALE
+
+
+def test_surnames_and_page_words_do_not_decide():
+    assert g(full_name="Soumi Paul").gender == FEMALE  # her name's ending, not "Paul"
+    assert g(full_name="Priya Singh").gender == FEMALE  # Singh only helps unknown names
+    assert g(full_name="Qwrtz Singh").gender == MALE
+    assert g(full_name="Qwrtz Bai").gender == FEMALE
+    assert g(full_name="Gamer Zone").gender is None
+    assert g(username="fake_priya1").gender == FEMALE  # "fake" is in the world table, not a name

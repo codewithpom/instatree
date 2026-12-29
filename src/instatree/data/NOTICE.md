@@ -11,5 +11,24 @@ aggregated by naampy (v2_1k global binary lookup, names with at least 1,000 reco
   sha256 bbf67a2d468eac870bc9264704db6afb4ccfb6c4b28c6a1ca60c274038f11cc9
 - Converted to tab-separated `name, female, male` and gzipped; no rows changed.
 
-The counts describe names across many people. They say nothing about any one
-person's gender, and third-gender records are not included in the source table.
+# names_world.bin.gz
+
+The share of female records for 2,126,127 given names from WIPO's World Gender-Name
+Dictionary 2.0 (WGND 2.0), which pools national name statistics and name lists from
+195 countries and territories, India included.
+
+- Source: Raffo, J. (2021). WGND 2.0. World Intellectual Property Organization;
+  github.com/IES-platform/r4r_gender, Harvard Dataverse (WGND collection)
+- Licence: Creative Commons Attribution 3.0 IGO (CC BY 3.0 IGO). Attribution: "Data from
+  the World Gender-Name Dictionary 2.0, World Intellectual Property Organization (WIPO)."
+- Copy used: the per-name gender shares bundled in the `global-gender-predictor` 0.0.5
+  wheel on PyPI (MIT, attract.ai), sha256
+  68bc56cc3b529c34d454833ed59d7f5c7f499cffc3932e4f48779833d0de435f, because WIPO's own
+  download link no longer works
+- Changes: kept single-word names of 2 to 12 letters a-z; left out names the sources give
+  no gender for ("?"); female share = F / (F + M), stored as one byte (x250) after the
+  name padded to 12 bytes, records sorted so they can be searched by halves.
+  sha256 of the file: 5ae421334cc052c5c3ccaae1f30cb073e59bf33a6bc45328ef3497865073e783
+
+The shares in both tables describe names across many people. They say nothing about any one
+person's gender, and third-gender records are not included in either source.

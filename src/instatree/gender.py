@@ -9,8 +9,10 @@ Each guess is a probability with its source, never a fact about a person. Below
 4. a name at the start of the username, from the name table
 5. the ending of the display name's first word (for names the table lacks)
 
-The name table counts female and male records per first name in the Indian
-electoral rolls (naampy v2_1k, CC0: doi:10.7910/DVN/WZGJBM), see data/NOTICE.md.
+Two name tables, see data/NOTICE.md: female and male records per first name in the
+Indian electoral rolls (naampy v2_1k, CC0: doi:10.7910/DVN/WZGJBM), and the female
+share of 2.5 million names worldwide from WIPO's World Gender-Name Dictionary 2.0
+(CC BY 3.0 IGO). Where both know a name, the two shares are averaged.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from __future__ import annotations
 import gzip
 import re
 import unicodedata
+from bisect import bisect_left
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
@@ -33,7 +36,8 @@ _PRIOR_WEIGHT = 5  # how many names' worth of trust a shorter ending's estimate 
 # Words of page and brand names that are not first names, so their endings mean nothing.
 _NOT_NAMES = {
     "academy", "art", "arts", "boutique", "cafe", "club", "college", "daily", "event", "events",
-    "fan", "fans", "fashion", "film", "films", "food", "foodie", "games", "gaming", "india", "life",
+    "fan", "fans", "fashion", "film", "films", "food", "foodie", "gamer", "gamers", "games", "gaming",
+    "india", "life", "zone",
     "media", "meme", "memes", "music", "news", "official", "page", "photo", "photography", "photos",
     "school", "shop", "store", "studio", "studios", "style", "team", "tech", "travel", "travels",
     "university", "world",
@@ -50,6 +54,12 @@ _MARKERS = {
 }  # fmt: skip
 # Words usernames start with that are not part of the name: "its_riya", "iamrahul".
 _LEADS = ("iamthe", "iam", "its", "im", "the", "real", "official", "mr", "mrs", "miss", "ms", "dr")
+# After a first name the tables don't know: "Badnath Prasad", "Moral Bai". Weaker than
+# _MARKERS because many women's surnames are Singh or Prasad too ("Priya Singh").
+_WEAK_MARKERS = {
+    "singh": MALE, "prasad": MALE, "prashad": MALE, "parshad": MALE, "ram": MALE, "ali": MALE,
+    "uddin": MALE, "ahmed": MALE, "ahmad": MALE, "bai": FEMALE, "ben": FEMALE, "rani": FEMALE,
+}  # fmt: skip
 _SHE = re.compile(r"\bshe\s*/\s*(?:her|hers)\b", re.IGNORECASE)
 _HE = re.compile(r"\bhe\s*/\s*(?:him|his)\b", re.IGNORECASE)
 
@@ -76,6 +86,45 @@ def name_table() -> dict[str, tuple[int, int]]:
     return table
 
 
+_WORLD_WIDTH = 12  # name bytes per record in names_world.bin.gz, padded with spaces
+
+
+class _WorldTable:
+    """WGND 2.0 names, kept as one sorted block of fixed-width records and searched by halves.
+
+    Each record is the name padded to 12 bytes and one byte of female share (x250).
+    2.5 million names this way take 32 MB and load in a fraction of a second.
+    """
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.size = _WORLD_WIDTH + 1
+        self.count = len(data) // self.size
+
+    def __getitem__(self, i: int) -> bytes:
+        start = i * self.size
+        return self.data[start : start + _WORLD_WIDTH]
+
+    def __len__(self) -> int:
+        return self.count
+
+    def share(self, name: str) -> float | None:
+        if not 2 <= len(name) <= _WORLD_WIDTH:
+            return None
+        key = name.ljust(_WORLD_WIDTH).encode("ascii")
+        i = bisect_left(self, key)
+        if i < self.count and self[i] == key:
+            return self.data[i * self.size + _WORLD_WIDTH] / 250
+        return None
+
+
+@cache
+def world_table() -> _WorldTable:
+    return _WorldTable(
+        gzip.decompress(files(__package__).joinpath("data", "names_world.bin.gz").read_bytes())
+    )
+
+
 @cache
 def _suffixes() -> dict[str, tuple[float, int]]:
     """Ending -> (sum of names' female share, number of names), over endings of 1 to 4 letters."""
@@ -96,12 +145,16 @@ def letters(text: str) -> str:
 
 
 def female_share(name: str) -> float | None:
-    """The table's female share for a first name, smoothed, or None if it is not there."""
+    """The female share for a first name, or None if neither table has it.
+
+    The electoral rolls give counts (smoothed here), WGND a share; with both, their mean.
+    """
     counts = name_table().get(name)
-    if counts is None:
-        return None
-    female, male = counts
-    return (female + 1) / (female + male + 2)
+    rolls = (counts[0] + 1) / (counts[0] + counts[1] + 2) if counts else None
+    world = world_table().share(name) if name.isascii() else None
+    if rolls is None or world is None:
+        return world if rolls is None else rolls
+    return (rolls + world) / 2
 
 
 def pattern_share(name: str) -> float | None:
@@ -143,23 +196,37 @@ def _name_words(full_name: str | None) -> list[str]:
 
 def _from_name(words: list[str]) -> Guess | None:
     """A guess from the display name's words, or None when they hold no known name."""
+    if any(w in _NOT_NAMES for w in words):  # "Gamer Zone", "Riya Photography": a page
+        return None
     if words and words[0] in _TITLES:
         return Guess(_TITLES[words[0]], 0.95, "name")
     # "Anil Kumar", "Jatinder Kaur": the word after a first name settles it.
     if len(words) >= 2 and words[1] in _MARKERS:
         return Guess(_MARKERS[words[1]], 0.95, "name")
-    # "Sita Ram" is one name, written as two words.
-    candidates = ["".join(words[:2])] if len(words) >= 2 else []
-    for word in candidates + words[:2]:
+    # "Sita Ram" is one name, written as two words; else the first word.
+    for word in (["".join(words[:2])] if len(words) >= 2 else []) + words[:1]:
         share = female_share(word)
         if share is not None:
             # A known name settles it, even when it is too even to say.
             return _decide(share, "name") or UNKNOWN
+    for word in words[1:3]:
+        if word in _WEAK_MARKERS:
+            return Guess(_WEAK_MARKERS[word], 0.8, "name")
+    # An unknown first word with a telling ending ("Srijita Das") beats the surname after it.
+    if words and (by_ending := _decide(pattern_share(words[0]), "pattern")):
+        return by_ending
+    # The second word, when the first is no name ("Mr X Riya"), but only from the electoral
+    # rolls: the world table lists surnames such as Das and Paul as first names too.
+    if len(words) >= 2 and words[1] in name_table():
+        return _decide(female_share(words[1]), "name") or UNKNOWN
     return None
 
 
 def _username_names(username: str) -> list[list[tuple[str, str]]]:
     """Per username part, the known names it starts with (4+ letters, longest first) and what follows.
+
+    Only the electoral-roll table is used here: the world table also lists words such as
+    "fake" and "batch" as names, which usernames are full of.
 
     "riyasharma_07" -> [[(riyas, harma), (riya, sharma)]]
     """
