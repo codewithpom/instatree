@@ -6,15 +6,44 @@ import time
 from typing import TYPE_CHECKING
 
 from rich.console import Group
-from rich.progress_bar import ProgressBar
+from rich.progress import ProgressColumn, Task
 from rich.table import Table
 from rich.text import Text
+
+from instatree.banner import colour_at
 
 if TYPE_CHECKING:
     from instatree.instagram import Pacer
     from instatree.store import Store
 
 _WHAT = {"followers": "followers", "following": "following list"}
+
+
+def gradient_bar(done: float, total: float | None, width: int = 32) -> Text:
+    """A bar filled with the Instagram gradient, yellow to blue, like the banner."""
+    share = min(max(done / total, 0.0), 1.0) if total else 0.0
+    filled = share * width
+    bar = Text(no_wrap=True)
+    for i in range(width):
+        colour = colour_at(i / max(width - 1, 1))
+        if i + 1 <= filled:
+            bar.append("\u2501", style=colour)
+        elif i < filled:  # the cell the bar ends in: half drawn
+            bar.append("\u257a" if filled - i < 0.5 else "\u2501", style=colour)
+        else:
+            bar.append("\u2501", style="grey23")
+    return bar
+
+
+class GradientBarColumn(ProgressColumn):
+    """`gradient_bar` as a column of a rich Progress."""
+
+    def __init__(self, width: int = 40) -> None:
+        super().__init__()
+        self.width = width
+
+    def render(self, task: Task) -> Text:
+        return gradient_bar(task.completed, task.total, self.width)
 
 
 def _clock(seconds: float) -> str:
@@ -73,7 +102,7 @@ class CrawlStatus:
         grid.add_column(style="bold")
         grid.add_column()
         grid.add_column(style="bold")
-        bar = ProgressBar(total=max(self.budget, 1), completed=self.spent, width=32)
+        bar = gradient_bar(self.spent, self.budget)
         grid.add_row("People looked at", bar, f"{self.spent}/{self.budget}")
         lines = [grid, Text(self.step, style="cyan")]
         if self.note:

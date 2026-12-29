@@ -14,3 +14,4 @@ session-*
 dist/
 me.json
 exports/
+saves/

@@ -44,6 +44,8 @@ class Script:
 
 def test_menu_builds_logs_in_survives_errors_and_quits(tmp_path, monkeypatch):
     monkeypatch.setattr(menu, "DB", tmp_path / "menu.db")  # never the real cache
+    monkeypatch.setattr(menu, "OUT", tmp_path / "out")
+    monkeypatch.setattr(menu, "SAVES_DIR", tmp_path / "saves")
     monkeypatch.setattr(session, "session_dir", lambda: tmp_path)
     calls = []
 
@@ -55,9 +57,20 @@ def test_menu_builds_logs_in_survives_errors_and_quits(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "crawl_command", fake_crawl)
     monkeypatch.setattr(cli, "login", lambda **kwargs: calls.append(("login", kwargs)))
     script = Script(
-        menu.BUILD, "@batch_page", "hub", 20, FASTER, False,
-        menu.LOGIN, "me", "Firefox",
-        menu.BUILD, "broken", "auto", 5, CAREFUL,
+        menu.BUILD,
+        "@batch_page",
+        "hub",
+        20,
+        FASTER,
+        False,
+        menu.LOGIN,
+        "me",
+        "Firefox",
+        menu.BUILD,
+        "broken",
+        "auto",
+        5,
+        CAREFUL,
         menu.QUIT,
     )
     menu.run(script)
@@ -71,6 +84,8 @@ def test_menu_builds_logs_in_survives_errors_and_quits(tmp_path, monkeypatch):
 
 def test_ctrl_c_inside_an_action_returns_to_menu_and_at_menu_quits(tmp_path, monkeypatch):
     monkeypatch.setattr(menu, "DB", tmp_path / "menu.db")  # never the real cache
+    monkeypatch.setattr(menu, "OUT", tmp_path / "out")
+    monkeypatch.setattr(menu, "SAVES_DIR", tmp_path / "saves")
     monkeypatch.setattr(session, "session_dir", lambda: tmp_path)
     script = Script(menu.BUILD, KeyboardInterrupt(), KeyboardInterrupt())
     menu.run(script)
@@ -82,6 +97,8 @@ def test_resume_is_offered_only_for_paused_scans(tmp_path, monkeypatch):
 
     db = tmp_path / "menu.db"
     monkeypatch.setattr(menu, "DB", db)
+    monkeypatch.setattr(menu, "OUT", tmp_path / "out")
+    monkeypatch.setattr(menu, "SAVES_DIR", tmp_path / "saves")
     monkeypatch.setattr(menu.session, "session_dir", lambda: tmp_path)  # no saved logins to choose from
     calls = []
     monkeypatch.setattr(cli, "crawl_command", lambda **kwargs: calls.append(kwargs))
@@ -92,10 +109,44 @@ def test_resume_is_offered_only_for_paused_scans(tmp_path, monkeypatch):
     label = "@batch_page \u00b7 12 of 50 people \u00b7 faster"
     script = Script(menu.RESUME, label, False, menu.QUIT)
     menu.run(script)
-    assert calls == [{"username": "batch_page", "resume": True, "db": db, "out": menu.OUT, "session_user": None}]
+    assert calls == [
+        {"username": "batch_page", "resume": True, "db": db, "out": menu.OUT, "session_user": None}
+    ]
     store = Store(db)
     store.save_scan(Scan("batch_page", "hub", 50, 50, "faster", finished=True))
     store.close()
     script = Script(menu.QUIT)
     menu.run(script)
-    assert script.choices[0] == [*[a for a in menu._ACTIONS if a != menu.RESUME], menu.QUIT]
+    hidden = {menu.RESUME, menu.SAVED}  # nothing paused, nothing saved
+    assert script.choices[0] == [*[a for a in menu._ACTIONS if a not in hidden], menu.QUIT]
+
+
+def test_a_new_tree_can_be_saved_by_name_and_opened_later(tmp_path, monkeypatch):
+    import json
+
+    out, saves = tmp_path / "out", tmp_path / "saves"
+    monkeypatch.setattr(menu, "DB", tmp_path / "menu.db")
+    monkeypatch.setattr(menu, "OUT", out)
+    monkeypatch.setattr(menu, "SAVES_DIR", saves)
+    monkeypatch.setattr(menu.session, "session_dir", lambda: tmp_path)
+
+    def fake_crawl(**kwargs):
+        out.mkdir(exist_ok=True)
+        nodes = [
+            {"id": "1", "username": kwargs["username"], "group": 0},
+            {"id": "2", "username": "b", "group": 1},
+        ]
+        (out / "graph.json").write_text(json.dumps({"seed": "1", "nodes": nodes, "links": []}))
+        (out / "index.html").write_text("<html></html>")
+
+    monkeypatch.setattr(cli, "crawl_command", fake_crawl)
+    opened = []
+    monkeypatch.setattr(menu.webbrowser, "open", opened.append)
+    script = Script(menu.BUILD, "batch_page", "hub", 20, CAREFUL, "college friends", False, menu.QUIT)
+    menu.run(script)
+    assert "Save this tree as (leave empty to skip)" in script.asked
+    assert menu.SAVED in script.choices[-1]  # offered now that a save exists
+    label = menu.saved_trees(saves)[0].label
+    assert label.startswith("college friends \u00b7 @batch_page \u00b7 2 people")
+    menu.run(Script(menu.SAVED, label, menu.QUIT))
+    assert opened == [(saves / "college-friends" / "index.html").resolve().as_uri()]

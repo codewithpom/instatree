@@ -62,6 +62,21 @@ The budget is the number of new people whose following lists are fetched. Everyt
 
 Other options: `--mode auto|hub|person`, `--db FILE`, `--out FOLDER`.
 
+Press Ctrl+C to pause a scan: the tree so far is drawn, and `--resume` (or **Resume a paused scan** in the menu) carries on where it stopped. `--speed careful|faster|fastest` trades speed against the chance of being rate limited.
+
+## Saved trees
+
+Each scan rewrites `out/`. To keep a tree, give it a name:
+
+```
+uv run instatree crawl batch_page --budget 20 --save "college friends"
+uv run instatree save "after the trip"     # keep the tree that is in out/ now
+uv run instatree saved                     # list saved trees, newest first
+uv run instatree saved "college friends"   # open one in the browser
+```
+
+The menu asks for a name after every scan (leave it empty to skip) and shows **Open a saved tree** once there is one. Saves are copies in `saves/`, so later scans never change them.
+
 By default `crawl` and `export-me` use the same endpoints as the Instagram website; `--source instaloader` uses Instaloader instead.
 
 ## Live mode

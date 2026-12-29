@@ -8,14 +8,16 @@ from typing import TYPE_CHECKING, Annotated
 from urllib.parse import unquote
 
 import typer
-from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn
+from rich.progress import MofNCompleteColumn, Progress, TextColumn
 
 from instatree.config import DEFAULT, SPEEDS
 from instatree.crawl import crawl
 from instatree.export import export_me
 from instatree.fake import make_fake
 from instatree.models import Blocked, Network, Person, PrivateAccount
+from instatree.progress import GradientBarColumn
 from instatree.render import to_json, write_html
+from instatree.saves import SAVES, find_saved, save_tree, saved_trees
 from instatree.score import score_links
 from instatree.store import NO_LIMIT, SWEEP_QUERIES, CachedSource, Scan, Store
 from instatree.tree import build_tree, find_roles
@@ -226,6 +228,9 @@ def crawl_command(
     resume: Annotated[
         bool, typer.Option("--resume", help="Continue a paused scan with its own budget, mode and speed.")
     ] = False,
+    save: Annotated[
+        str | None, typer.Option("--save", help="Also keep this tree under a name; see: instatree saved")
+    ] = None,
 ) -> None:
     """Crawl Instagram from one account and write graph.json and index.html.
 
@@ -276,6 +281,47 @@ def crawl_command(
         fixes = store.gender_fixes()
         store.close()
     _publish(net, out, pinned, fixes)
+    if save:
+        _save(out, save)
+
+
+def _save(out: Path, name: str, root: Path = SAVES) -> None:
+    saved = save_tree(out, name, root)
+    typer.echo(f"Saved as \"{saved.name}\" in {saved.path}")
+
+
+@app.command("save")
+def save_command(
+    name: Annotated[str, typer.Argument(help="A name for the tree, such as \"college friends\".")],
+    out: Annotated[Path, typer.Option("--out", help="Folder of the tree to save.")] = Path("out"),
+    saves: Annotated[Path, typer.Option("--saves", help="Folder of saved trees.")] = SAVES,
+) -> None:
+    """Keep the last tree under a name, so later scans don't replace it."""
+    if not (out / "graph.json").is_file():
+        raise _fail(f"No tree in {out}. Build one first: instatree crawl USERNAME")
+    _save(out, name, saves)
+
+
+@app.command("saved")
+def saved_command(
+    name: Annotated[str | None, typer.Argument(help="Open this saved tree in the browser.")] = None,
+    saves: Annotated[Path, typer.Option("--saves", help="Folder of saved trees.")] = SAVES,
+) -> None:
+    """List saved trees, or open one by name."""
+    import webbrowser
+
+    if name is None:
+        trees = saved_trees(saves)
+        if not trees:
+            typer.echo("No saved trees yet. Keep one with: instatree save NAME")
+        for tree in trees:
+            typer.echo(tree.label)
+        return
+    tree = find_saved(name, saves)
+    if tree is None:
+        raise _fail(f"No saved tree called {name!r}. See them all: instatree saved")
+    typer.echo(f"Opening {tree.page}")
+    webbrowser.open(tree.page.resolve().as_uri())
 
 
 @app.command("sweep")
@@ -297,7 +343,7 @@ def sweep_command(
         found = 0
         try:
             source = CachedSource(open_source(session_user, max_requests, speed=speed), store)
-            columns = (TextColumn("{task.description}"), BarColumn(), MofNCompleteColumn())
+            columns = (TextColumn("{task.description}"), GradientBarColumn(), MofNCompleteColumn())
             with Progress(*columns, transient=True) as bar:
                 task = bar.add_task("Searching followers", total=len(SWEEP_QUERIES))
 

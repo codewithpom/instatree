@@ -13,16 +13,19 @@ from rich.console import Console
 from instatree import banner, cli, session
 from instatree.config import SPEEDS
 from instatree.models import Blocked
+from instatree.saves import SAVES, default_name, save_tree, saved_trees
 from instatree.store import Store
 
 console = Console()
 
 DB = Path("instatree.db")
+SAVES_DIR = SAVES
 OUT = Path("out")
 EXPORTS = Path("exports")
 
 BUILD = "Build a tree from an account"
 RESUME = "Resume a paused scan"
+SAVED = "Open a saved tree"
 LOGIN = "Log in"
 EXPORT = "Make my export for a friend"
 MERGE = "Add friends' exports"
@@ -114,6 +117,25 @@ def _offer_open(ask: Prompter) -> None:
         _open_tree()
 
 
+def _offer_save(ask: Prompter, account: str) -> None:
+    """Keep the new tree under a name, so the next scan doesn't replace it."""
+    if not (OUT / "graph.json").is_file():
+        return
+    name = ask.text("Save this tree as (leave empty to skip)", default_name(account)).strip()
+    if name:
+        saved = save_tree(OUT, name, SAVES_DIR)
+        _success(f"Saved as \"{saved.name}\". Open it any time from \"{SAVED}\".")
+
+
+def _open_saved(ask: Prompter) -> None:
+    trees = {tree.label: tree for tree in saved_trees(SAVES_DIR)}
+    if not trees:
+        _error("No saved trees yet.")
+        return
+    tree = trees[ask.select("Which tree?", list(trees))]
+    webbrowser.open(tree.page.resolve().as_uri())
+
+
 def _build(ask: Prompter) -> None:
     username = _account(ask, "Which account?")
     if not username:
@@ -133,6 +155,7 @@ def _build(ask: Prompter) -> None:
         session_user=_saved_login(ask),
         speed=cli.SpeedKind(speed),
     )
+    _offer_save(ask, username)
     _offer_open(ask)
 
 
@@ -155,6 +178,7 @@ def _resume(ask: Prompter) -> None:
     scan = scans[ask.select("Which scan?", list(scans))]
     console.print("Press Ctrl+C at any time to pause again.", style="dim")
     cli.crawl_command(username=scan.username, resume=True, db=DB, out=OUT, session_user=_saved_login(ask))
+    _offer_save(ask, scan.username)
     _offer_open(ask)
 
 
@@ -201,6 +225,7 @@ def _demo(ask: Prompter) -> None:
 _ACTIONS = {
     BUILD: _build,
     RESUME: _resume,
+    SAVED: _open_saved,
     LOGIN: _login,
     EXPORT: _export,
     MERGE: _merge,
@@ -240,7 +265,11 @@ def run(ask: Prompter | None = None) -> None:
     banner.show(console)
     while True:
         try:
-            shown = [action for action in _ACTIONS if action != RESUME or _paused()]
+            shown = [
+                action
+                for action in _ACTIONS
+                if (action != RESUME or _paused()) and (action != SAVED or saved_trees(SAVES_DIR))
+            ]
             choice = ask.select("What would you like to do?", [*shown, QUIT])
         except KeyboardInterrupt:
             return
